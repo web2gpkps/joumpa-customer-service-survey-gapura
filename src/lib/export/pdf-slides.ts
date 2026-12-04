@@ -21,7 +21,7 @@ export function buildSlidesPdf(data: ServerDashboardData, scope: ReportScope): B
   const logo = loadLogo();
   const reports = scope.segments.map((seg) => buildSegmentReport(data, seg, scope.filters[seg]));
   const has = (k: ReportScope["content"][number]) => scope.content.includes(k);
-  const stamp = `Data Google Sheets per ${formatDateTime(data.fetchedAt)}`;
+  const stamp = `Data Realtime Database per ${formatDateTime(data.fetchedAt)}`;
   let first = true;
   let segLabel = ""; // prefiks judul slide: segmen yang sedang dibuat
 

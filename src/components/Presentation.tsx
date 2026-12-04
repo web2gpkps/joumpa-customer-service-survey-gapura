@@ -95,7 +95,7 @@ export function Presentation({ data, query, exportBase }: { data: DashboardData;
       <footer className="border-t border-line bg-card">
         <div className="mx-auto flex max-w-[1240px] flex-wrap justify-between gap-2 px-4 py-5 text-xs text-muted sm:px-8">
           <span>PT Gapura Angkasa · Survei kepuasan pelanggan JOUMPA</span>
-          <span>Data Google Sheets per {formatDateTime(data.fetchedAt)}</span>
+          <span>Data Realtime Database per {formatDateTime(data.fetchedAt)}</span>
         </div>
       </footer>
     </div>

@@ -106,7 +106,7 @@ function addRecapSheet(
   ws.getCell("A1").font = font({ size: 14, bold: true });
   ws.getCell("A2").value =
     `Dihitung dengan rumus dari sheet "${segment.sheet}" di file ini. Filter: ${report.filterText}. ` +
-    `Data Google Sheets per ${formatDateTime(data.fetchedAt)}.`;
+    `Data Realtime Database per ${formatDateTime(data.fetchedAt)}.`;
   ws.getCell("A2").font = font({ color: { argb: MUTED } });
 
   // Ringkasan (B4 = standar KPI, dipakai semua rumus kategori/status)

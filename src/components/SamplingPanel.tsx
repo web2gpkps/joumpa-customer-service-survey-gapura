@@ -361,7 +361,7 @@ export function SamplingPanel({
       <CardHeader
         eyebrow={`Target sampling · ${meta.label}`}
         title={`Target responden ${noun} per cabang`}
-        description={`Sumber: sheet Target Sampling (dihitung dari seluruh respons, tidak terpengaruh filter periode, jenis layanan, dan KPI). ${
+        description={`Sumber: Realtime Database Target Sampling (dihitung dari seluruh respons, tidak terpengaruh filter periode, jenis layanan, dan KPI). ${
           filtered ? "Menampilkan bandara yang dipilih." : "Pilih Bandara di atas untuk melihat satu atau beberapa cabang."
         }`}
       />

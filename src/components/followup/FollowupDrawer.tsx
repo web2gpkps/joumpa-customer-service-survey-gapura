@@ -244,7 +244,7 @@ export function FollowupDrawer({
     setPopup({
       kind: "ok",
       title: uploadedCount && tindakLanjutSaved ? "Tindak Lanjut & Evidence tersimpan" : uploadedCount ? "Evidence tersimpan" : "Tindak Lanjut tersimpan",
-      text: uploadedCount ? "Perubahan sudah masuk ke Google Sheet dan berkas evidence sudah tersimpan di Google Drive." : "Perubahan sudah masuk ke Google Sheet.",
+      text: uploadedCount ? "Perubahan sudah masuk ke database dan berkas evidence sudah tersimpan." : "Perubahan sudah masuk ke database.",
     });
     getItemDetail(segment, responseId, itemId).then(setDetail);
   };
@@ -405,7 +405,7 @@ export function FollowupDrawer({
             {d && !r && (
               <p className="mt-3 text-sm text-muted">
                 Jawaban survei asli tidak ditemukan{item && !item.responseId ? " karena baris ini belum terpetakan ke responden" : ""}. Ringkasan di atas
-                tetap tersimpan di sheet.
+                tetap tersimpan di database.
                 {item?.quote && <span className="mt-2 block whitespace-pre-line text-ink">{item.quote}</span>}
               </p>
             )}
@@ -591,7 +591,7 @@ export function FollowupDrawer({
                         })}
                       </div>
                       <p className="text-xs text-muted">
-                        Maksimal {EVIDENCE_MAX_FILES} berkas, masing-masing sampai {formatBytes(EVIDENCE_MAX_BYTES)}. Nama berkas di Drive otomatis
+                        Maksimal {EVIDENCE_MAX_FILES} berkas, masing-masing sampai {formatBytes(EVIDENCE_MAX_BYTES)}. Nama berkas di penyimpanan otomatis
                         berbentuk ID, tanggal, bandara, lalu judul yang Anda ketik.
                       </p>
 
@@ -705,7 +705,7 @@ export function FollowupDrawer({
                 <div className="absolute inset-0 z-10 grid place-items-center rounded-[14px] bg-card/85 backdrop-blur-[1px]" role="status" aria-live="polite">
                   <div className="flex flex-col items-center gap-3 text-center">
                     <LoaderCircle aria-hidden className="size-9 animate-spin text-brand" />
-                    <p className="text-sm font-semibold text-ink">Mengunggah evidence ke Google Drive…</p>
+                    <p className="text-sm font-semibold text-ink">Mengunggah evidence…</p>
                     <p className="max-w-60 text-xs text-muted">Mohon tunggu sampai selesai. Jangan menutup panel ini.</p>
                   </div>
                 </div>

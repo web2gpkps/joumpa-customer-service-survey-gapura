@@ -94,7 +94,7 @@ export async function POST(request: Request) {
       saved = await addEvidence(segment, id, done, ROLE_LABEL[role]);
     } catch (err) {
       console.error("Gagal mencatat evidence ke sheet:", err);
-      const message = err instanceof ConflictError || err instanceof ValidationError ? err.message : "Gagal mencatat tautan evidence ke Google Sheet.";
+      const message = err instanceof ConflictError || err instanceof ValidationError ? err.message : "Gagal mencatat tautan evidence ke database.";
       // Berkas sudah ada di Drive tetapi tautannya belum tercatat: semua dilaporkan gagal agar pengguna mengulang.
       return json({ ok: false, results: results.map((r) => (r.ok ? { ...r, ok: false, error: message } : r)) });
     }

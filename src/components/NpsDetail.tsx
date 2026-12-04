@@ -197,7 +197,7 @@ function NpsDetailDialog({
           )}
           <p className="mt-3 text-xs text-muted">
             Nama dikelompokkan tanpa membedakan huruf besar/kecil. Baris &quot;Tidak diisi&quot; adalah jawaban yang
-            kolomnya kosong di sheet.
+            kolomnya kosong di database.
             {segment === "b2c" && " Satu responden bisa memakai lebih dari satu jenis layanan, jadi jumlah per jenis layanan bisa lebih besar dari total."}
           </p>
         </div>

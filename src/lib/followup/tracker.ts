@@ -63,9 +63,9 @@ async function call<T>(path: string, init?: { method?: string; body?: unknown })
     if (res.status !== 429 && res.status < 500) break;
     await new Promise((r) => setTimeout(r, 800 * 2 ** attempt));
   }
-  if (lastStatus === 403) throw new Error("Service account belum berstatus Editor di sheet tracker.");
-  if (lastStatus === 404) throw new Error("Sheet tracker tidak ditemukan. Periksa TRACKER_SHEET_ID.");
-  throw new Error(`Google Sheets API ${lastStatus}`);
+  if (lastStatus === 403) throw new Error("Akses tulis ke database tracker belum diberikan.");
+  if (lastStatus === 404) throw new Error("Database tracker tidak ditemukan.");
+  throw new Error(`Realtime Database tidak merespons (${lastStatus})`);
 }
 
 /* ---------- konversi nilai ---------- */
@@ -396,7 +396,7 @@ export async function updateItem(
   );
   const cells = fresh.values?.[0] ?? [];
   const current = parseRow(segment, known.row, cells);
-  if (current.id !== id) throw new ConflictError("Baris di sheet sudah bergeser. Muat ulang halaman.");
+  if (current.id !== id) throw new ConflictError("Baris di database sudah bergeser. Muat ulang halaman.");
   if (current.updatedAt !== expectedVersion) throw new ConflictError("Item ini baru saja diubah orang lain. Data terbaru sudah dimuat.");
 
   const next = { ...current } as unknown as Record<string, unknown>;
@@ -603,7 +603,7 @@ export async function addEvidence(segment: Segment, id: string, entries: Evidenc
   const read = () =>
     call<{ values?: unknown[][] }>(`/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`);
   const current = parseRow(segment, known.row, (await read()).values?.[0] ?? []);
-  if (current.id !== id) throw new ConflictError("Baris di sheet sudah bergeser. Muat ulang halaman.");
+  if (current.id !== id) throw new ConflictError("Baris di database sudah bergeser. Muat ulang halaman.");
 
   const oneLine = (s: string) => s.replace(/[\r\n|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 150);
   const lines = entries.map((e) => `${oneLine(e.title)}${EVIDENCE_SEP}${e.url}`);

@@ -119,7 +119,7 @@ export async function updateFollowupItem(segment: string, id: string, patch: unk
     if (err instanceof ValidationError) return { ok: false, error: err.message };
     if (err instanceof Error && err.message === "Tidak berwenang mengubah data.") return { ok: false, error: err.message };
     console.error("Gagal mengubah item tindak lanjut:", err);
-    return { ok: false, error: "Gagal menyimpan ke Google Sheet. Coba lagi." };
+    return { ok: false, error: "Gagal menyimpan ke database. Coba lagi." };
   }
 }
 
@@ -176,7 +176,7 @@ export async function promoteResponse(segment: string, responseId: string, klass
   } catch (err) {
     if (err instanceof Error && err.message === "Tidak berwenang mengubah data.") return { ok: false, error: err.message };
     console.error("Gagal menambahkan item:", err);
-    return { ok: false, error: "Gagal menyimpan ke Google Sheet." };
+    return { ok: false, error: "Gagal menyimpan ke database." };
   }
 }
 

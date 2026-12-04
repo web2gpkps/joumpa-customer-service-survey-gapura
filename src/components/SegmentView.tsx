@@ -33,7 +33,7 @@ export function SegmentView({
       <div className="card grid place-items-center px-6 py-20 text-center">
         <p className="text-lg font-bold">Kolom pernyataan tidak ditemukan</p>
         <p className="mt-1 max-w-md text-sm text-muted">
-          Sheet <span className="font-mono">{sheet}</span> tidak punya kolom berisi skor 1 sampai 5.
+          Data {meta.label} tidak punya kolom berisi skor 1 sampai 5.
         </p>
       </div>
     );
@@ -54,7 +54,7 @@ export function SegmentView({
         <div className="flex gap-3 rounded-xl border border-line-strong bg-card px-4 py-3 text-sm text-ink-2">
           <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-muted" />
           <p>
-            Ada {unmapped.length} pernyataan baru di sheet yang belum masuk bagian mana pun. Skornya tetap dihitung
+            Ada {unmapped.length} pernyataan baru di database yang belum masuk bagian mana pun. Skornya tetap dihitung
             dan tampil di kelompok &quot;Pernyataan lainnya&quot;.
           </p>
         </div>

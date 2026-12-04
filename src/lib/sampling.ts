@@ -62,7 +62,7 @@ export async function loadSampling(): Promise<SamplingData> {
     return await getSamplingData();
   } catch (err) {
     console.error("Gagal memuat sheet Target Sampling:", err);
-    return { fetchedAt: new Date().toISOString(), productionLabel: "Produksi", branches: {}, error: "Sheet Target Sampling belum bisa dimuat." };
+    return { fetchedAt: new Date().toISOString(), productionLabel: "Produksi", branches: {}, error: "Data Target Sampling belum bisa dimuat." };
   }
 }
 

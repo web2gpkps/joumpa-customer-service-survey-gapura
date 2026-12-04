@@ -26,14 +26,14 @@ export function ExportDialog({
       open={open}
       onClose={onClose}
       title="Export data"
-      description="File dibuat dari data Google Sheets terbaru sesuai pilihan di bawah."
+      description="File dibuat dari data Realtime Database terbaru sesuai pilihan di bawah."
       footer={<ExportButtons scope={scope} base={exportBase} />}
     >
       <ScopePicker
         data={data}
         value={scope}
         onChange={setScope}
-        contentNote="Pilihan konten berlaku untuk PDF. Excel selalu berisi salinan sheet Tally dan rekap lengkapnya."
+        contentNote="Pilihan konten berlaku untuk PDF. Excel selalu berisi salinan data survei dan rekap lengkapnya."
       />
     </Modal>
   );
@@ -75,7 +75,7 @@ export function ExportButtons({
         <FileSpreadsheet aria-hidden className="size-4 text-good" />
         <span>
           Excel
-          <span className="ml-1.5 font-normal text-muted">sheet Tally + rekap</span>
+          <span className="ml-1.5 font-normal text-muted">data survei + rekap</span>
         </span>
       </a>
       )}

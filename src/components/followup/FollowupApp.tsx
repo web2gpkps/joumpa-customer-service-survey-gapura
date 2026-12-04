@@ -204,7 +204,7 @@ export function FollowupApp({ initial, role }: { initial: FollowupView; role: Ro
               {view.syncError && (
                 <>
                   <br />
-                  <span className="font-semibold text-crit">Sinkron ke Sheet bermasalah</span>
+                  <span className="font-semibold text-crit">Sinkron ke database bermasalah</span>
                 </>
               )}
             </p>
@@ -561,7 +561,7 @@ export function FollowupApp({ initial, role }: { initial: FollowupView; role: Ro
       <footer className="border-t border-line bg-card">
         <div className="mx-auto flex max-w-[1320px] flex-wrap justify-between gap-2 px-4 py-5 text-xs text-muted sm:px-6 lg:px-8">
           <span>PT Gapura Angkasa · Tindak lanjut feedback JOUMPA</span>
-          <span>Tersimpan di Google Sheet Tracking Follow Up Index CSS JOUMPA</span>
+          <span>Tersimpan di Realtime Database Tracking Follow Up Index CSS JOUMPA</span>
         </div>
       </footer>
 

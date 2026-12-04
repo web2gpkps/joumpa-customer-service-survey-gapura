@@ -120,7 +120,7 @@ export function buildPdf(data: ServerDashboardData, scope: ReportScope, layout: 
       color: INK2,
     });
   }
-  cur.y += text(`Data Google Sheets per ${formatDateTime(data.fetchedAt)}`, M, 9, { color: MUTED });
+  cur.y += text(`Data Realtime Database per ${formatDateTime(data.fetchedAt)}`, M, 9, { color: MUTED });
   cur.y += 6;
 
   // Kartu index per segmen
@@ -219,7 +219,7 @@ export function buildPdf(data: ServerDashboardData, scope: ReportScope, layout: 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.5 * S);
     doc.setTextColor(...MUTED);
-    doc.text(t(`Data Google Sheets per ${formatDateTime(data.fetchedAt)}`), M, PAGE_H - 9);
+    doc.text(t(`Data Realtime Database per ${formatDateTime(data.fetchedAt)}`), M, PAGE_H - 9);
     doc.text(`${landscape ? "Slide" : "Halaman"} ${p} dari ${pages}`, PAGE_W - M, PAGE_H - 9, { align: "right" });
   }
 

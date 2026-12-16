@@ -4,7 +4,7 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "JOUMPA CSS Survey Dashboard",
+    name: "JOUMPA CSS",
     short_name: "JOUMPA CSS",
     description: "Index kepuasan pelanggan JOUMPA (B2C dan B2B), PT Gapura Angkasa",
     lang: "id",

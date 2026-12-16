@@ -142,7 +142,7 @@ export function InstallSheet() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="install-icon" src="/icons/icon-192.png" alt="" width={48} height={48} />
             <div>
-              <b>JOUMPA CSS Survey Dashboard</b>
+              <b>JOUMPA CSS</b>
               <span>{window.location.host}</span>
             </div>
           </div>

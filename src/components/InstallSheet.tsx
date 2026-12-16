@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 const SNOOZE_KEY = "joumpa.install-snoozed";
 const WELCOME_KEY = "joumpa.install-welcomed";
+const INSTALLED_KEY = "joumpa.install-installed";
 const SNOOZE_MS = 14 * 24 * 3600_000;
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
@@ -35,6 +36,28 @@ const markWelcomed = () => {
     /* mode privat: dialog muncul lagi di kunjungan berikut */
   }
 };
+const markInstalled = () => {
+  try {
+    localStorage.setItem(INSTALLED_KEY, "1");
+    localStorage.removeItem(SNOOZE_KEY);
+  } catch {
+    /* mode privat: tidak ada yang perlu dipulihkan */
+  }
+};
+/**
+ * Browser hanya mengirim `beforeinstallprompt` bila aplikasi BELUM terpasang. Jadi bila event itu tiba padahal
+ * dulu pernah terpasang, aplikasinya sudah dihapus: bersihkan semua penanda supaya ajakan tampil lagi seperti baru.
+ */
+const resetIfUninstalled = () => {
+  try {
+    if (localStorage.getItem(INSTALLED_KEY) === null) return;
+    localStorage.removeItem(INSTALLED_KEY);
+    localStorage.removeItem(SNOOZE_KEY);
+    localStorage.removeItem(WELCOME_KEY);
+  } catch {
+    /* abaikan */
+  }
+};
 const standalone = () => window.matchMedia("(display-mode: standalone)").matches;
 /** Laptop/PC: penunjuk berupa mouse. HP dan tablet sengaja tidak diajak. */
 const isDesktop = () => window.matchMedia("(pointer: fine)").matches && !/android|iphone|ipad|ipod/i.test(navigator.userAgent);
@@ -61,7 +84,8 @@ const CloseIcon = () => (
  * Skrip di layout menyimpan dialog pasang bawaan browser (`beforeinstallprompt`) di `window.__installPrompt`.
  * Ajakan hanya tampil bila dialog itu ada. Pertama kali dibuka, dialog sambutan terbuka sendiri (browser melarang
  * dialog bawaan terbuka tanpa klik, jadi tombol Pasang di dalamnya yang memanggilnya). Sesudah ditutup yang tersisa
- * hanya tombol pil di pojok kanan bawah; tombol x menyembunyikannya 14 hari.
+ * hanya tombol pil di pojok kanan bawah; tombol x menyembunyikannya 14 hari. Bila aplikasi dihapus lalu situs dibuka
+ * lagi, ajakan (termasuk dialog sambutan) tampil lagi: lihat `resetIfUninstalled`.
  */
 export function InstallSheet() {
   const pathname = usePathname();
@@ -69,9 +93,11 @@ export function InstallSheet() {
   const [welcome, setWelcome] = useState(false);
 
   useEffect(() => {
-    if (!isDesktop() || standalone() || snoozed()) return;
+    if (!isDesktop() || standalone()) return;
     const show = () => {
       if (!window.__installPrompt) return;
+      resetIfUninstalled();
+      if (snoozed()) return;
       setOpen(true);
       if (!welcomed()) setWelcome(true);
     };
@@ -82,6 +108,7 @@ export function InstallSheet() {
       show();
     };
     const onDone = () => {
+      markInstalled();
       setOpen(false);
       setWelcome(false);
     };
@@ -117,7 +144,10 @@ export function InstallSheet() {
     window.__installPrompt = null; // dialog bawaan hanya boleh dipanggil sekali per kejadian
     try {
       await ev.prompt();
-      if ((await ev.userChoice).outcome === "accepted") setOpen(false);
+      if ((await ev.userChoice).outcome === "accepted") {
+        markInstalled();
+        setOpen(false);
+      }
     } catch {
       /* browser menolak menampilkan dialog: pintasan tetap bisa dipasang lewat menu browser */
     }

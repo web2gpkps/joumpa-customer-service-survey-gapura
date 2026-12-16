@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import {
   CircleCheck,
+  FileDown,
   FileImage,
   FileSpreadsheet,
   FileText,
@@ -349,6 +350,20 @@ export function FollowupDrawer({
               <X aria-hidden className="size-4" />
             </button>
           </div>
+
+          {isItem && item && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-card px-3 py-2.5">
+              <span className="text-sm font-semibold text-ink">Laporan case ini</span>
+              <span className="flex gap-2">
+                <a href={`/api/tindak-lanjut/case/${item.id}/pdf`} title="Laporan final case ini" className="inline-flex min-h-8 items-center gap-1 rounded-md border border-line-strong bg-card px-2 text-xs font-semibold text-ink hover:border-ink-2">
+                  <FileDown aria-hidden className="size-3.5" /> PDF
+                </a>
+                <a href={`/api/tindak-lanjut/case/${item.id}/word`} title="Form tindak lanjut case ini" className="inline-flex min-h-8 items-center gap-1 rounded-md border border-line-strong bg-card px-2 text-xs font-semibold text-ink hover:border-ink-2">
+                  <FileDown aria-hidden className="size-3.5" /> Word
+                </a>
+              </span>
+            </div>
+          )}
 
           {isItem && draft && item && editable && (
             <details className="mt-3 rounded-lg border border-line bg-sunken px-3 py-2">

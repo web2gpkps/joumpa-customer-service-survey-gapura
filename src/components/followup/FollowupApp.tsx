@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { ArrowLeft, ChevronDown, LogOut, RefreshCw, RotateCcw, Search } from "lucide-react";
+import { ArrowLeft, ChevronDown, FileDown, LogOut, RefreshCw, RotateCcw, Search } from "lucide-react";
 import { logoutFollowup, syncNow } from "@/app/tindak-lanjut/actions";
 import {
   categoriesFor,
@@ -453,7 +453,7 @@ export function FollowupApp({ initial, role }: { initial: FollowupView; role: Ro
               </div>
             ) : (
               <ul className="card divide-y divide-line overflow-hidden">
-                <li className="hidden grid-cols-[1rem_6.5rem_4rem_minmax(0,1fr)_10.5rem_7rem_8.5rem] gap-x-4 bg-sunken px-4 py-2 text-xs font-semibold text-muted lg:grid" aria-hidden>
+                <li className="hidden grid-cols-[1rem_6.5rem_4rem_minmax(0,1fr)_10.5rem_7rem_8.5rem_5.5rem] gap-x-4 bg-sunken px-4 py-2 text-xs font-semibold text-muted lg:grid" aria-hidden>
                   <span />
                   <span>ID</span>
                   <span>Bandara</span>
@@ -461,15 +461,16 @@ export function FollowupApp({ initial, role }: { initial: FollowupView; role: Ro
                   <span>Status</span>
                   <span>PIC</span>
                   <span>Target</span>
+                  <span>Unduh</span>
                 </li>
                 {shown.slice(0, limit).map((i) => {
                   const late = isOverdue(i, today);
                   const days = i.target ? daysUntil(i.target, today) : null;
                   return (
-                    <li key={`${i.segment}-${i.id}`}>
+                    <li key={`${i.segment}-${i.id}`} className="relative">
                       <button
                         onClick={() => setSelection({ kind: "item", item: i })}
-                        className="grid w-full grid-cols-[1rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 px-4 py-3.5 text-left transition-colors hover:bg-sunken lg:grid-cols-[1rem_6.5rem_4rem_minmax(0,1fr)_10.5rem_7rem_8.5rem] lg:items-start lg:gap-x-4"
+                        className="grid w-full grid-cols-[1rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 px-4 py-3.5 text-left transition-colors hover:bg-sunken lg:grid-cols-[1rem_6.5rem_4rem_minmax(0,1fr)_10.5rem_7rem_8.5rem_5.5rem] lg:items-start lg:gap-x-4"
                       >
                         <span className="row-span-6 mt-1 flex flex-col items-center lg:row-span-1" title={`Prioritas ${i.priority}`}>
                           <span className={`h-5 w-1.5 rounded-full ${PRIORITY_TONE[i.priority]?.mark ?? "bg-line-strong"}`} aria-hidden />
@@ -503,6 +504,19 @@ export function FollowupApp({ initial, role }: { initial: FollowupView; role: Ro
                           )}
                         </span>
                       </button>
+                      <span className="mt-2 flex gap-2 px-4 pb-3 lg:absolute lg:right-4 lg:top-3 lg:mt-0 lg:p-0">
+                        {(["pdf", "word"] as const).map((k) => (
+                          <a
+                            key={k}
+                            href={`/api/tindak-lanjut/case/${i.id}/${k}`}
+                            title={k === "pdf" ? "Unduh laporan PDF case ini" : "Unduh form tindak lanjut Word case ini"}
+                            aria-label={`Unduh ${k === "pdf" ? "PDF" : "Word"} ${i.id}`}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-md border border-line-strong bg-card px-2 text-[11px] font-semibold text-ink hover:border-ink-2"
+                          >
+                            <FileDown aria-hidden className="size-3" /> {k === "pdf" ? "PDF" : "Word"}
+                          </a>
+                        ))}
+                      </span>
                     </li>
                   );
                 })}

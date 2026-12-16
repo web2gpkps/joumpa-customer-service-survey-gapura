@@ -34,6 +34,14 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ["google-auth-library", "exceljs", "jspdf", "jspdf-autotable"],
+  // Logo PDF/Word dibaca dari public/ lewat fs. Di Vercel folder public tidak ikut paket fungsi kecuali dilacak di sini;
+  // tanpa ini dokumen terbuat tanpa logo di production. Kunci berupa glob, jadi rute berkurung ditulis dengan **. JANGAN dihapus.
+  outputFileTracingIncludes: {
+    "/api/tindak-lanjut/case/**": ["./public/logo-gapura.png", "./public/logo-joumpa-header.png"],
+    "/api/export": ["./public/logo-gapura.png"],
+    "/api/cabang-export/**": ["./public/logo-gapura.png"],
+    "/api/laporan-export/**": ["./public/logo-gapura.png"],
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

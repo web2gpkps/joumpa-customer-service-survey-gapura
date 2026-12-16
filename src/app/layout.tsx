@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { InstallSheet } from "@/components/InstallSheet";
 import "./globals.css";
 
 const jakarta = Plus_Jakarta_Sans({
@@ -28,7 +29,19 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="id" className={`${jakarta.variable} ${plexMono.variable}`}>
-      <body className="min-h-dvh">{children}</body>
+      <head>
+        {/* Simpan dialog pasang bawaan Chrome/Edge; bisa tiba sebelum React siap. Dipakai InstallSheet. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__installPrompt=e;dispatchEvent(new Event('ts:installable'))});addEventListener('appinstalled',function(){window.__installPrompt=null})",
+          }}
+        />
+      </head>
+      <body className="min-h-dvh">
+        {children}
+        <InstallSheet />
+      </body>
     </html>
   );
 }

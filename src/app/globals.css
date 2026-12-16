@@ -138,3 +138,135 @@
     transform: scaleX(1);
   }
 }
+
+/* Ajakan pasang pintasan di laptop (InstallSheet). */
+.install-pill {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 45;
+  display: flex;
+  align-items: stretch;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--color-brand);
+  box-shadow: 0 8px 24px rgba(8, 87, 58, 0.3);
+}
+.install-go,
+.install-x {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.install-go {
+  white-space: nowrap;
+  min-height: 44px;
+  padding: 0 10px 0 18px;
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 999px 0 0 999px;
+}
+.install-x {
+  min-width: 44px;
+  justify-content: center;
+  padding: 0 14px 0 6px;
+  border-radius: 0 999px 999px 0;
+  opacity: 0.85;
+}
+.install-go:hover,
+.install-x:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.install-go:focus-visible,
+.install-x:focus-visible {
+  outline: 3px solid var(--color-lime);
+  outline-offset: -3px;
+}
+.install-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(21, 25, 29, 0.5);
+}
+.install-dialog {
+  width: min(100%, 400px);
+  display: grid;
+  gap: 16px;
+  padding: 24px 24px 16px;
+  border-radius: 16px;
+  background: var(--color-card);
+  color: var(--color-ink);
+  box-shadow: 0 18px 48px rgba(21, 25, 29, 0.3);
+}
+.install-dialog h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+.install-dialog p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+.install-app {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.install-icon {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+}
+.install-app div {
+  display: grid;
+  min-width: 0;
+}
+.install-app b {
+  font-size: 16px;
+  font-weight: 700;
+}
+.install-app span {
+  font-size: 13px;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+.install-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.install-btn {
+  min-height: 40px;
+  min-width: 80px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-brand);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.install-btn.primary {
+  background: var(--color-brand);
+  color: #fff;
+}
+.install-btn:hover {
+  filter: brightness(0.92);
+}
+@media print {
+  .install-pill,
+  .install-modal {
+    display: none !important;
+  }
+}

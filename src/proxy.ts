@@ -43,5 +43,6 @@ export async function proxy(request: NextRequest) {
 export const config = {
   // Lewati aset statis Next dan file di /public. Unggahan evidence juga dilewati: proxy menyangga isi permintaan
   // maksimal 10 MB, padahal unggahan bisa lebih besar. Route itu memeriksa peran dan asal permintaan sendiri.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/tindak-lanjut/evidence|logo-(?:gapura|joumpa)[\\w-]*\\.(?:png|webp)).*)"],
+  // manifest.webmanifest dan icons/ harus terbaca tanpa login supaya browser bisa memasang pintasan desktop.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest\\.webmanifest|icons/|api/tindak-lanjut/evidence|logo-(?:gapura|joumpa)[\\w-]*\\.(?:png|webp)).*)"],
 };

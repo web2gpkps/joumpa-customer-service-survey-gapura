@@ -2,6 +2,10 @@
 
 export const ADMIN_COOKIE = "joumpa_admin";
 
+/** Akun pribadi Bu Agatha (FOLLOWUP_AGATHA_PASSWORD): sesi 30 hari di dashboard dan menu Tindak Lanjut. */
+export const AGATHA_NAME = "Bu Agatha";
+export const AGATHA_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+
 const enc = new TextEncoder();
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -69,4 +73,49 @@ export async function safeEqual(a: string, b: string): Promise<boolean> {
   let diff = 0;
   for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
+}
+
+/**
+ * Password akun Bu Agatha, atau null bila belum diisi / tidak sah. Harus berbeda dari ADMIN_PASSWORD (dashboard) dan dari
+ * ketiga password menu Tindak Lanjut, supaya satu password tidak bisa bermakna dua akun.
+ */
+export function agathaPassword(): string | null {
+  const v = process.env.FOLLOWUP_AGATHA_PASSWORD;
+  if (!v) return null;
+  const others = [process.env.ADMIN_PASSWORD, process.env.FOLLOWUP_ADMIN_PASSWORD, process.env.FOLLOWUP_MANAGER_PASSWORD, process.env.FOLLOWUP_VIEWER_PASSWORD];
+  return others.includes(v) ? null : v;
+}
+
+/** Kunci terpisah untuk sesi dashboard Bu Agatha. Memuat password Agatha: mengganti password itu mengeluarkan sesinya. */
+export function agathaDashboardSecret(): string | null {
+  const s = authSecret();
+  const pw = agathaPassword();
+  return s && pw && process.env.ADMIN_PASSWORD ? `${s}|agatha-dashboard|${pw}` : null;
+}
+
+/** Kunci terpisah untuk sesi menu Tindak Lanjut Bu Agatha (juga memuat password Agatha). */
+export function agathaMenuSecret(): string | null {
+  const s = authSecret();
+  const pw = agathaPassword();
+  return s && pw ? `${s}|tindak-lanjut|agatha|${pw}` : null;
+}
+
+/** Token sesi Bu Agatha berawalan "a." (token admin/peran biasa tidak pernah berawalan itu) dan memakai kunci Agatha. */
+export async function signAgathaToken(payload: { exp: number; [k: string]: unknown }, secret: string): Promise<string> {
+  return `a.${await signSession(payload, secret)}`;
+}
+
+export async function readAgathaToken<T extends { exp: number }>(token: string | undefined, secret: string): Promise<T | null> {
+  return token?.startsWith("a.") ? readSession<T>(token.slice(2), secret) : null;
+}
+
+/** Sesi dashboard sah bila token admin biasa (kunci AUTH_SECRET) atau token Bu Agatha (kunci Agatha). */
+export async function verifyDashboardSession(token: string | undefined): Promise<boolean> {
+  if (token?.startsWith("a.")) {
+    const secret = agathaDashboardSecret();
+    if (!secret) return false;
+    return (await readAgathaToken<{ exp: number; name?: string }>(token, secret))?.name === AGATHA_NAME;
+  }
+  const secret = authSecret();
+  return secret ? verifySession(token, secret) : false;
 }

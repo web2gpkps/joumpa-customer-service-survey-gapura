@@ -1,8 +1,8 @@
-import { getRole } from "@/lib/followup/auth";
+import { actorLabel, getRole } from "@/lib/followup/auth";
 import { signatureOk, uploadToDrive, validateFile } from "@/lib/followup/evidence";
 import { EVIDENCE_MAX_BYTES, EVIDENCE_MAX_FILES, EVIDENCE_TITLE_MAX, evidenceFileName, extOf } from "@/lib/followup/evidence-shared";
 import { ConflictError, ValidationError, addEvidence, readTracker } from "@/lib/followup/tracker";
-import { canEdit, ROLE_LABEL, type EvidenceEntry, type Segment } from "@/lib/followup/types";
+import { canEdit, type EvidenceEntry, type Segment } from "@/lib/followup/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -91,7 +91,7 @@ export async function POST(request: Request) {
   let saved = item;
   if (done.length) {
     try {
-      saved = await addEvidence(segment, id, done, ROLE_LABEL[role]);
+      saved = await addEvidence(segment, id, done, await actorLabel(role));
     } catch (err) {
       console.error("Gagal mencatat evidence ke sheet:", err);
       const message = err instanceof ConflictError || err instanceof ValidationError ? err.message : "Gagal mencatat tautan evidence ke database.";

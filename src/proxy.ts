@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { ADMIN_COOKIE, authSecret, verifySession } from "@/lib/session";
+import { ADMIN_COOKIE, verifyDashboardSession } from "@/lib/session";
 
 /**
  * Semua halaman dan API dikunci untuk admin kecuali:
@@ -28,9 +28,7 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (isPublicPath(pathname)) return NextResponse.next();
 
-  const secret = authSecret();
-  const ok = secret ? await verifySession(request.cookies.get(ADMIN_COOKIE)?.value, secret) : false;
-  if (ok) return NextResponse.next();
+  if (await verifyDashboardSession(request.cookies.get(ADMIN_COOKIE)?.value)) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) return new NextResponse("Perlu login admin.", { status: 401 });
 

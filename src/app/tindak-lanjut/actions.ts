@@ -3,7 +3,8 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { buildCandidates, responseDetail, isIssueYes, type ResponseDetail } from "@/lib/followup/candidates";
-import { FOLLOWUP_COOKIE, FOLLOWUP_SESSION_MS, followupSecret, requireEditor, requireRole } from "@/lib/followup/auth";
+import { ADMIN_COOKIE, setAgathaDashboardCookie } from "@/lib/admin";
+import { FOLLOWUP_COOKIE, FOLLOWUP_SESSION_MS, actorLabel, followupSecret, requireEditor, requireRole, setAgathaMenuCookie } from "@/lib/followup/auth";
 import { buildSummary } from "@/lib/followup/classify";
 import { syncTracker, toNewRow, type SyncStatus } from "@/lib/followup/sync";
 import {
@@ -15,10 +16,10 @@ import {
   updateItem,
   validatePatch,
 } from "@/lib/followup/tracker";
-import { CLASSES, ROLE_LABEL, type FollowupItem, type Segment } from "@/lib/followup/types";
+import { CLASSES, type FollowupItem, type Segment } from "@/lib/followup/types";
 import { clientIp } from "@/lib/guess-limit";
 import { getDashboardData } from "@/lib/sheets";
-import { authSecret, safeEqual, signSession } from "@/lib/session";
+import { agathaPassword, authSecret, safeEqual, signSession } from "@/lib/session";
 
 /* ── Masuk / keluar ── */
 
@@ -50,7 +51,8 @@ export async function loginFollowup(_prev: LoginState, form: FormData): Promise<
   const adminPw = menuPw(process.env.FOLLOWUP_ADMIN_PASSWORD);
   const managerPw = menuPw(process.env.FOLLOWUP_MANAGER_PASSWORD);
   const viewerPw = menuPw(process.env.FOLLOWUP_VIEWER_PASSWORD);
-  if (!secret || !fSecret || !(adminPw || managerPw || viewerPw)) {
+  const agathaPw = agathaPassword();
+  if (!secret || !fSecret || !(adminPw || managerPw || viewerPw || agathaPw)) {
     return {
       error:
         "Password menu belum diatur di environment server. FOLLOWUP_ADMIN_PASSWORD, FOLLOWUP_MANAGER_PASSWORD, dan FOLLOWUP_VIEWER_PASSWORD harus diisi dan berbeda dari ADMIN_PASSWORD (password dashboard).",
@@ -62,14 +64,22 @@ export async function loginFollowup(_prev: LoginState, form: FormData): Promise<
 
   const password = String(form.get("password") ?? "");
   // Semua password selalu dibandingkan (tanpa berhenti di yang cocok) supaya waktu respons tidak membocorkan jenisnya.
-  const [isAdminPw, isManagerPw, isViewerPw] = await Promise.all([
+  const [isAdminPw, isManagerPw, isViewerPw, isAgathaPw] = await Promise.all([
     adminPw ? safeEqual(password, adminPw) : Promise.resolve(false),
     managerPw ? safeEqual(password, managerPw) : Promise.resolve(false),
     viewerPw ? safeEqual(password, viewerPw) : Promise.resolve(false),
+    agathaPw ? safeEqual(password, agathaPw) : Promise.resolve(false),
   ]);
-  if (!password || !(isAdminPw || isManagerPw || isViewerPw)) {
+  if (!password || !(isAdminPw || isManagerPw || isViewerPw || isAgathaPw)) {
     recentFails(ip).push(Date.now());
     return { error: "Password salah." };
+  }
+
+  // Akun Bu Agatha (password-nya dijamin berbeda dari semua yang lain): sesi menu 30 hari, dan dashboard utama ikut terbuka.
+  if (isAgathaPw) {
+    await setAgathaMenuCookie();
+    await setAgathaDashboardCookie();
+    redirect(safeNext(String(form.get("next") ?? "/tindak-lanjut")));
   }
 
   const role = isAdminPw ? "admin" : isManagerPw ? "manager" : "viewer";
@@ -85,7 +95,10 @@ export async function loginFollowup(_prev: LoginState, form: FormData): Promise<
 
 export async function logoutFollowup() {
   // Hanya mengakhiri sesi menu ini; sesi dashboard utama (bila ada) tidak disentuh.
-  (await cookies()).delete(FOLLOWUP_COOKIE);
+  const jar = await cookies();
+  jar.delete(FOLLOWUP_COOKIE);
+  // Sesi dashboard milik Bu Agatha (token berawalan "a.", 30 hari) ikut ditutup; sesi dashboard admin biasa tidak disentuh.
+  if (jar.get(ADMIN_COOKIE)?.value?.startsWith("a.")) jar.delete(ADMIN_COOKIE);
   redirect("/tindak-lanjut/masuk");
 }
 
@@ -109,7 +122,7 @@ const asId = (s: unknown): string => {
 export async function updateFollowupItem(segment: string, id: string, patch: unknown, version: string): Promise<UpdateResult> {
   try {
     const role = await requireEditor();
-    const item = await updateItem(asSegment(segment), asId(id), validatePatch(patch), ROLE_LABEL[role], String(version ?? "").slice(0, 40));
+    const item = await updateItem(asSegment(segment), asId(id), validatePatch(patch), await actorLabel(role), String(version ?? "").slice(0, 40));
     return { ok: true, item: { ...item, history: "" } };
   } catch (err) {
     if (err instanceof ConflictError) {
@@ -170,7 +183,7 @@ export async function promoteResponse(segment: string, responseId: string, klass
     const high = klass === "Pengalaman Kendala" || klass === "Indikasi Kendala";
     const id = nextId(seg, snap.items)();
     await appendRows(seg, [
-      { ...toNewRow(seg, id, c, { klass, priority: high ? "Tinggi" : "Sedang", summary: built.summary, quote: built.quote, category }), note: `Ditandai manual oleh ${ROLE_LABEL[role]} (sistem membacanya sebagai apresiasi).` },
+      { ...toNewRow(seg, id, c, { klass, priority: high ? "Tinggi" : "Sedang", summary: built.summary, quote: built.quote, category }), note: `Ditandai manual oleh ${await actorLabel(role)} (sistem membacanya sebagai apresiasi).` },
     ]);
     return { ok: true, id };
   } catch (err) {

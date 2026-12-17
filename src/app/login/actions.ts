@@ -2,8 +2,9 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { ADMIN_COOKIE, ADMIN_SESSION_MS } from "@/lib/admin";
-import { authSecret, safeEqual, signSession } from "@/lib/session";
+import { ADMIN_COOKIE, ADMIN_SESSION_MS, setAgathaDashboardCookie } from "@/lib/admin";
+import { clearAgathaMenuCookie, setAgathaMenuCookie } from "@/lib/followup/auth";
+import { agathaPassword, authSecret, safeEqual, signSession } from "@/lib/session";
 
 export interface LoginState {
   error?: string;
@@ -39,9 +40,17 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
   if (recentFails(ip).length >= MAX_FAILS) return { error: "Terlalu banyak percobaan. Coba lagi dalam beberapa menit." };
 
   const password = String(form.get("password") ?? "");
-  if (!(await safeEqual(password, expected))) {
+  // Dua pintu: password admin (12 jam) atau password akun Bu Agatha (30 hari, sekaligus membuka menu Tindak Lanjut).
+  const agathaPw = agathaPassword();
+  const [isAdminPw, isAgathaPw] = await Promise.all([safeEqual(password, expected), agathaPw ? safeEqual(password, agathaPw) : Promise.resolve(false)]);
+  if (!isAdminPw && !isAgathaPw) {
     recentFails(ip).push(Date.now());
     return { error: "Password salah." };
+  }
+
+  if (!isAdminPw && isAgathaPw && (await setAgathaDashboardCookie())) {
+    await setAgathaMenuCookie();
+    redirect(safeNext(String(form.get("next") ?? "/")));
   }
 
   const token = await signSession({ exp: Date.now() + ADMIN_SESSION_MS }, secret);
@@ -57,5 +66,6 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
 
 export async function logout() {
   (await cookies()).delete(ADMIN_COOKIE);
+  await clearAgathaMenuCookie();
   redirect("/login");
 }

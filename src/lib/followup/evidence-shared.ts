@@ -3,15 +3,27 @@
 export type EvidenceGroup = "dokumen" | "gambar" | "ppt" | "excel";
 
 export const EVIDENCE_GROUPS: Record<EvidenceGroup, { label: string; exts: string[] }> = {
-  dokumen: { label: "Dokumen", exts: ["pdf", "doc", "docx", "txt", "rtf", "odt"] },
+  dokumen: { label: "Dokumen", exts: ["pdf", "docx"] },
   gambar: { label: "Gambar", exts: ["jpg", "jpeg", "png", "gif", "webp", "heic"] },
-  ppt: { label: "PPT", exts: ["ppt", "pptx"] },
-  excel: { label: "Excel", exts: ["xls", "xlsx", "csv"] },
+  ppt: { label: "PPT", exts: ["pptx"] },
+  excel: { label: "Excel", exts: ["xlsx"] },
 };
+// Hanya format modern: .doc/.xls/.ppt lama (bisa memuat makro), .rtf, .txt, .csv (rumus), dan .odt tidak diterima.
 
-export const EVIDENCE_MAX_BYTES = 10 * 1024 * 1024; // per berkas
-export const EVIDENCE_MAX_FILES = 5; // per simpan
+// Per berkas, sesudah dikecilkan di browser. Sama dengan CSS Airline: hemat kuota penyimpanan dan di bawah batas badan permintaan Vercel (4,5 MB).
+export const EVIDENCE_MAX_BYTES = 3 * 1024 * 1024;
+export const EVIDENCE_MAX_FILES = 3; // per simpan
 export const EVIDENCE_TITLE_MAX = 100;
+
+// Evidence paket (satu unggahan untuk seluruh case paket): dibatasi supaya muat dalam badan permintaan server action
+// (badan permintaan Vercel 4,5 MB; `serverActions.bodySizeLimit` = 4mb di next.config.ts).
+/** Berkas mentah yang masih boleh dipilih sebelum dikecilkan (foto ponsel sering 5 sampai 12 MB). */
+export const EVIDENCE_RAW_MAX_BYTES = 25 * 1024 * 1024;
+export const PACKAGE_EVIDENCE_MAX_FILES = 3;
+export const PACKAGE_EVIDENCE_FILE_BYTES = 3 * 1024 * 1024;
+export const PACKAGE_EVIDENCE_TOTAL_BYTES = 3.5 * 1024 * 1024;
+/** Jenis berkas evidence paket: sama dengan evidence per case (foto, PDF, docx, xlsx, pptx). */
+export const PACKAGE_EVIDENCE_EXTS: string[] = Object.values(EVIDENCE_GROUPS).flatMap((g) => g.exts);
 
 export const ALL_EVIDENCE_EXTS: string[] = Object.values(EVIDENCE_GROUPS).flatMap((g) => g.exts);
 

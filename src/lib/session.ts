@@ -86,6 +86,15 @@ export function agathaPassword(): string | null {
   return others.includes(v) ? null : v;
 }
 
+/**
+ * PIN untuk membuka Bagikan dan Share Akses Cabang = FOLLOWUP_ADMIN_PASSWORD. Nilai yang sama dengan ADMIN_PASSWORD
+ * (password dashboard) diabaikan; tanpa PIN yang sah, kedua fitur itu tetap terkunci.
+ */
+export function followupAdminPin(): string | null {
+  const v = process.env.FOLLOWUP_ADMIN_PASSWORD;
+  return v && v !== process.env.ADMIN_PASSWORD ? v : null;
+}
+
 /** Kunci terpisah untuk sesi dashboard Bu Agatha. Memuat password Agatha: mengganti password itu mengeluarkan sesinya. */
 export function agathaDashboardSecret(): string | null {
   const s = authSecret();

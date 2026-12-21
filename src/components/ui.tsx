@@ -55,7 +55,8 @@ export function Segmented<T extends string>({
   label,
 }: {
   value: T;
-  options: { value: T; label: string }[];
+  /** `tone: "crit"` = tombol merah pudar (untuk satu pilihan yang perlu menonjol). */
+  options: { value: T; label: string; tone?: "crit" }[];
   onChange: (v: T) => void;
   label: string;
 }) {
@@ -68,7 +69,13 @@ export function Segmented<T extends string>({
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
           className={`min-h-9 rounded-md px-3 text-xs font-semibold transition-colors ${
-            value === o.value ? "bg-card text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink"
+            o.tone === "crit"
+              ? value === o.value
+                ? "bg-crit-wash text-crit shadow-sm ring-1 ring-crit-mark/40"
+                : "bg-crit-wash/60 text-crit hover:bg-crit-wash"
+              : value === o.value
+                ? "bg-card text-ink shadow-sm ring-1 ring-line"
+                : "text-muted hover:text-ink"
           }`}
         >
           {o.label}

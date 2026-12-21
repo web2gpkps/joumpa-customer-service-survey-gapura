@@ -17,6 +17,7 @@ export function PresentationMode({
   responses,
   airports,
   filterText,
+  filterBar,
   onClose,
 }: {
   meta: SegmentMeta;
@@ -24,6 +25,8 @@ export function PresentationMode({
   responses: Response[];
   airports: Record<string, string>;
   filterText: string;
+  /** Baris filter di bawah header (hanya halaman akses cabang); dashboard utama tidak mengisinya. */
+  filterBar?: ReactNode;
   onClose: () => void;
 }) {
   const result = useMemo(() => computeSurvey(sections, responses), [sections, responses]);
@@ -71,17 +74,21 @@ export function PresentationMode({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.fullscreenElement) onClose();
+      if (e.key !== "Escape" || document.fullscreenElement) return;
+      // Esc saat dropdown filter terbuka hanya menutup dropdown (ditangani MultiSelect), bukan mode presentasi.
+      if (document.querySelector('[role="dialog"][aria-label^="Filter"]')) return;
+      onClose();
     };
     // Keluar dari layar penuh (Esc bawaan browser) menutup mode presentasi juga.
     const onFullscreen = () => {
       if (!document.fullscreenElement) onClose();
     };
-    window.addEventListener("keydown", onKey);
+    // Fase capture: handler ini berjalan sebelum MultiSelect menutup dropdown, jadi dropdown masih terdeteksi terbuka.
+    window.addEventListener("keydown", onKey, true);
     document.addEventListener("fullscreenchange", onFullscreen);
     document.body.style.overflow = "hidden";
     return () => {
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("fullscreenchange", onFullscreen);
       document.body.style.overflow = "";
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
@@ -105,6 +112,8 @@ export function PresentationMode({
           <X aria-hidden className="size-4" /> <span className="hidden sm:inline">Keluar</span>
         </button>
       </header>
+
+      {filterBar && <div className="relative z-10 shrink-0 border-b border-line bg-card">{filterBar}</div>}
 
       <main ref={scroller} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto scroll-smooth outline-none px-4 py-6 sm:px-8 min-[1700px]:[zoom:1.15]">
         <div className="mx-auto grid max-w-[1320px] gap-10 pb-16">

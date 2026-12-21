@@ -1,4 +1,5 @@
 import { applyFilters, parseScope, type ReportScope } from "./filters";
+import { dateOnly } from "./privacy";
 import { kindOf, type ShareLink } from "./share-store";
 import type { DashboardData } from "./sheets";
 import { SEGMENT_IDS } from "./survey-config";
@@ -19,9 +20,12 @@ export function lockToScope(data: DashboardData, scope: ReportScope): DashboardD
     SEGMENT_IDS.map((seg) => {
       const s = data.segments[seg];
       const responses = scope.segments.includes(seg)
-        ? applyFilters(s.responses, scope.filters[seg]).map((r) =>
-            showComments ? r : { ...r, comments: { best: "", improve: "", suggestion: "" } },
-          )
+        ? applyFilters(s.responses, scope.filters[seg]).map((r) => ({
+            ...r,
+            // Pemegang link tidak perlu jam kirim yang persis (bisa dicocokkan ke manifes penerbangan): cukup tanggal.
+            submittedAt: dateOnly(r.submittedAt),
+            comments: showComments ? r.comments : { best: "", improve: "", suggestion: "" },
+          }))
         : [];
       return [seg, { ...s, responses }];
     }),

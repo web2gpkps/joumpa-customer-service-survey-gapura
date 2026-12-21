@@ -1,10 +1,19 @@
 import { JWT } from "google-auth-library";
 import { getServiceAccount, getSheetId } from "./credentials";
+import { scrubPersonal } from "./privacy";
 import type { Response, SectionDef } from "./scoring";
+import { readSurveyRows, surveyDbEnabled } from "./survey-db";
 import { OTHER_SECTION, SECTION_CATALOG, SEGMENT_IDS, SEGMENT_META, type Segment } from "./survey-config";
 
 const AIRPORT_SHEET = "Helper_Kode_Cabang";
 const CACHE_TTL_MS = 60_000;
+// Dari Supabase pembacaan hanya cek revisi (murah), jadi data boleh lebih segar.
+const DB_CACHE_TTL_MS = 15_000;
+// Jaring pengaman: bila penjadwal (pg_cron) berhenti dan salinan sudah > 10 menit tidak disegarkan, pembaca ikut memicu satu putaran sinkron
+// (dijaga kunci + jeda minimum di Supabase, jadi aman dipanggil dari banyak instance).
+const DB_STALE_MS = 10 * 60_000;
+const AIRPORT_TTL_MS = 30 * 60_000;
+let lastKick = 0;
 
 export interface SegmentData {
   sheet: string;
@@ -36,7 +45,7 @@ export function toClientData(data: ServerDashboardData): DashboardData {
   return { ...data, segments: { b2c: strip(data.segments.b2c), b2b: strip(data.segments.b2b) } };
 }
 
-let cache: { at: number; data: ServerDashboardData } | null = null;
+let cache: { at: number; ttl: number; data: ServerDashboardData } | null = null;
 
 const MIN_REFRESH_INTERVAL_MS = 15_000;
 
@@ -47,13 +56,43 @@ export function clearSheetCache() {
 }
 
 export async function getDashboardData(): Promise<ServerDashboardData> {
-  if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.data;
+  if (cache && Date.now() - cache.at < cache.ttl) return cache.data;
+  // Utama: salinan di Supabase (disalin dari Google Sheet oleh survey-sync). Bila belum ada atau gagal dibaca,
+  // kembali membaca Google Sheet langsung seperti sebelumnya.
+  if (surveyDbEnabled()) {
+    try {
+      const [b2c, b2b] = await Promise.all(SEGMENT_IDS.map((id) => readSurveyRows(SEGMENT_META[id].sheet)));
+      if (b2c && b2b) {
+        const syncedAt = Math.min(b2c.syncedAt || 0, b2b.syncedAt || 0);
+        if (syncedAt && Date.now() - syncedAt > DB_STALE_MS && Date.now() - lastKick > 2 * 60_000) {
+          lastKick = Date.now();
+          void import("./survey-sync").then((m) => m.runSurveySync({ kind: "auto" })).catch(() => {});
+        }
+        const data: ServerDashboardData = {
+          fetchedAt: new Date(syncedAt || Date.now()).toISOString(),
+          airports: await loadAirports(),
+          segments: { b2c: parseSegment("b2c", b2c.rows), b2b: parseSegment("b2b", b2b.rows) },
+        };
+        cache = { at: Date.now(), ttl: DB_CACHE_TTL_MS, data };
+        return data;
+      }
+    } catch (err) {
+      console.error("Gagal membaca data survei dari Database, memakai Google Sheet:", err);
+    }
+  }
   const data = await fetchDashboardData();
-  cache = { at: Date.now(), data };
+  cache = { at: Date.now(), ttl: CACHE_TTL_MS, data };
   return data;
 }
 
-async function fetchDashboardData(): Promise<ServerDashboardData> {
+// Token OAuth berlaku ±1 jam: dipakai ulang supaya tiap putaran sinkron tidak meminta token baru ke Google.
+let tokenCache: { token: string; at: number } | null = null;
+const TOKEN_TTL_MS = 45 * 60_000;
+
+/** Akses baca-saja ke spreadsheet survei (dipakai juga oleh penyalin survei dan pembaca daftar bandara). */
+export async function getSheetsAccess(): Promise<{ base: string; headers: { Authorization: string } }> {
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${getSheetId()}`;
+  if (tokenCache && Date.now() - tokenCache.at < TOKEN_TTL_MS) return { base, headers: { Authorization: `Bearer ${tokenCache.token}` } };
   const account = getServiceAccount();
   const client = new JWT({
     email: account.client_email,
@@ -61,8 +100,39 @@ async function fetchDashboardData(): Promise<ServerDashboardData> {
     scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"],
   });
   const { token } = await client.getAccessToken();
-  const headers = { Authorization: `Bearer ${token}` };
-  const base = `https://sheets.googleapis.com/v4/spreadsheets/${getSheetId()}`;
+  if (token) tokenCache = { token, at: Date.now() };
+  return { base, headers: { Authorization: `Bearer ${token}` } };
+}
+
+function parseAirports(rows: string[][]): Record<string, string> {
+  const airports: Record<string, string> = {};
+  for (const [name, code] of rows.slice(1)) {
+    if (name && code) airports[code.trim().toUpperCase()] = name.trim();
+  }
+  return airports;
+}
+
+let airportCache: { at: number; data: Record<string, string> } | null = null;
+
+/** Daftar bandara (kode → nama) dari sheet Helper_Kode_Cabang; jarang berubah, jadi disimpan 30 menit. Gagal = daftar lama atau kosong. */
+async function loadAirports(): Promise<Record<string, string>> {
+  if (airportCache && Date.now() - airportCache.at < AIRPORT_TTL_MS) return airportCache.data;
+  try {
+    const { base, headers } = await getSheetsAccess();
+    const url = new URL(`${base}/values/${encodeURIComponent(`'${AIRPORT_SHEET}'`)}`);
+    url.searchParams.set("valueRenderOption", "FORMATTED_VALUE");
+    const res = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(`Google Sheets API ${res.status}`);
+    const data = parseAirports(((await res.json()) as { values?: string[][] }).values ?? []);
+    airportCache = { at: Date.now(), data };
+    return data;
+  } catch {
+    return airportCache?.data ?? {};
+  }
+}
+
+async function fetchDashboardData(): Promise<ServerDashboardData> {
+  const { base, headers } = await getSheetsAccess();
 
   // Helper_Kode_Cabang hanya untuk nama bandara; dashboard tetap jalan tanpanya.
   const metaRes = await fetch(`${base}?fields=sheets.properties.title`, { headers, cache: "no-store" });
@@ -84,10 +154,8 @@ async function fetchDashboardData(): Promise<ServerDashboardData> {
   const json = (await res.json()) as { valueRanges: { values?: string[][] }[] };
   const [b2cRows, b2bRows, airportRows = []] = json.valueRanges.map((v) => v.values ?? []);
 
-  const airports: Record<string, string> = {};
-  for (const [name, code] of airportRows.slice(1)) {
-    if (name && code) airports[code.trim().toUpperCase()] = name.trim();
-  }
+  const airports = parseAirports(airportRows);
+  airportCache = { at: Date.now(), data: airports };
 
   return {
     fetchedAt: new Date().toISOString(),
@@ -236,9 +304,9 @@ function parseSegment(segment: Segment, rows: string[][]): ServerSegmentData {
       nps,
       scores,
       comments: {
-        best: firstValue(row, col.best),
-        improve: firstValue(row, col.improve),
-        suggestion: firstValue(row, col.suggestion),
+        best: scrubPersonal(firstValue(row, col.best)),
+        improve: scrubPersonal(firstValue(row, col.improve)),
+        suggestion: scrubPersonal(firstValue(row, col.suggestion)),
       },
     });
   }

@@ -270,3 +270,42 @@
     display: none !important;
   }
 }
+
+/* Bilah "Tindak lanjut feedback kolektif": merah sangat pudar, berkedip pelan. Tanpa gerak bila pengguna meminta. */
+.kedip-pudar {
+  background-color: rgb(253 236 235 / 0.45);
+  border-color: rgb(217 65 47 / 0.25);
+}
+.kedip-peringatan {
+  background-color: rgb(253 236 235 / 0.9);
+  border-color: rgb(217 65 47 / 0.55);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kedip-pudar {
+    animation: kedip-pudar 1.8s ease-in-out infinite;
+  }
+  .kedip-peringatan {
+    animation: kedip-peringatan 0.7s ease-in-out 5;
+  }
+}
+@keyframes kedip-pudar {
+  0%,
+  100% {
+    background-color: rgb(253 236 235 / 0.25);
+    border-color: rgb(217 65 47 / 0.15);
+  }
+  50% {
+    background-color: rgb(253 236 235 / 0.95);
+    border-color: rgb(217 65 47 / 0.4);
+  }
+}
+@keyframes kedip-peringatan {
+  0%,
+  100% {
+    background-color: rgb(253 236 235 / 0.4);
+  }
+  50% {
+    background-color: rgb(248 200 195 / 0.95);
+  }
+}
+

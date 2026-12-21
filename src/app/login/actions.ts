@@ -2,7 +2,7 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { ADMIN_COOKIE, ADMIN_SESSION_MS, setAgathaDashboardCookie } from "@/lib/admin";
+import { ADMIN_COOKIE, ADMIN_SESSION_MS, SHARE_UNLOCK_COOKIE, setAgathaDashboardCookie } from "@/lib/admin";
 import { clearAgathaMenuCookie, setAgathaMenuCookie } from "@/lib/followup/auth";
 import { agathaPassword, authSecret, safeEqual, signSession } from "@/lib/session";
 
@@ -66,6 +66,7 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
 
 export async function logout() {
   (await cookies()).delete(ADMIN_COOKIE);
+  (await cookies()).delete(SHARE_UNLOCK_COOKIE);
   await clearAgathaMenuCookie();
   redirect("/login");
 }

@@ -52,6 +52,9 @@ export interface EvidenceEntry {
   title: string;
   url: string;
 }
+/** Tautan evidence yang sah: Google Drive (lama / salinan) atau berkas di penyimpanan aplikasi (/api/tindak-lanjut/evidence/f/<id>.<ext>). */
+export const EVIDENCE_FILE_PATH = /\/api\/tindak-lanjut\/evidence\/f\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([a-z0-9]{2,5})$/;
+const EVIDENCE_URL = /^(https:\/\/(drive|docs)\.google\.com\/|(https?:\/\/[^\s/]+)?\/api\/tindak-lanjut\/evidence\/f\/[0-9a-f-]{36}\.[a-z0-9]{2,5}$)/;
 export function parseEvidence(cell: string): EvidenceEntry[] {
   return cell
     .split("\n")
@@ -60,13 +63,16 @@ export function parseEvidence(cell: string): EvidenceEntry[] {
     .flatMap((line) => {
       const i = line.lastIndexOf(EVIDENCE_SEP);
       const url = i >= 0 ? line.slice(i + EVIDENCE_SEP.length).trim() : "";
-      return /^https:\/\/(drive|docs)\.google\.com\//.test(url) ? [{ title: line.slice(0, i).trim(), url }] : [];
+      return EVIDENCE_URL.test(url) ? [{ title: line.slice(0, i).trim(), url }] : [];
     });
 }
 
-export type Role = "admin" | "manager" | "viewer";
-export const ROLE_LABEL: Record<Role, string> = { admin: "Admin", manager: "Management", viewer: "Lihat saja" };
+/** "cabang" = pemegang link akses cabang: hanya menambah remarks, status On Progress/Closed, dan evidence (tanpa data responden). */
+export type Role = "admin" | "manager" | "viewer" | "cabang";
+export const ROLE_LABEL: Record<Role, string> = { admin: "Admin", manager: "Management", viewer: "Lihat saja", cabang: "Cabang" };
 export const canEdit = (role: Role | null): role is "admin" | "manager" => role === "admin" || role === "manager";
+/** Boleh membalas (remarks + evidence): Management/Admin dan Cabang. */
+export const canReply = (role: Role | null): role is "admin" | "manager" | "cabang" => canEdit(role) || role === "cabang";
 
 /** Satu baris tracker. Tidak memuat data pribadi responden; itu diambil terpisah saat detail dibuka. */
 export interface FollowupItem {
@@ -111,6 +117,9 @@ export interface AppreciationItem {
   nps: number | null;
   index: number | null;
 }
+
+/** ID tracker Joumpa: B2C-007 atau B2B-012 (jumlah digit bebas). */
+export const ID_PATTERN = /^B2[CB]-[0-9]{1,6}$/;
 
 export const SEGMENT_PREFIX: Record<Segment, string> = { b2c: "B2C", b2b: "B2B" };
 

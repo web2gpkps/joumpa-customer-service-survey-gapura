@@ -4,7 +4,21 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { buildCandidates, responseDetail, isIssueYes, type ResponseDetail } from "@/lib/followup/candidates";
 import { ADMIN_COOKIE, setAgathaDashboardCookie } from "@/lib/admin";
-import { FOLLOWUP_COOKIE, FOLLOWUP_SESSION_MS, actorLabel, followupSecret, requireEditor, requireRole, setAgathaMenuCookie } from "@/lib/followup/auth";
+import {
+  CABANG_COOKIE,
+  FOLLOWUP_COOKIE,
+  FOLLOWUP_SESSION_MS,
+  actorLabel,
+  followupSecret,
+  getCabangKode,
+  getCabangStation,
+  getRole,
+  requireEditor,
+  requireReplier,
+  requireRole,
+  setAgathaMenuCookie,
+} from "@/lib/followup/auth";
+import { appendRemark, cabangWriteBlocked } from "@/lib/followup/cabang";
 import { buildSummary } from "@/lib/followup/classify";
 import { syncTracker, toNewRow, type SyncStatus } from "@/lib/followup/sync";
 import {
@@ -18,6 +32,7 @@ import {
 } from "@/lib/followup/tracker";
 import { CLASSES, type FollowupItem, type Segment } from "@/lib/followup/types";
 import { clientIp } from "@/lib/guess-limit";
+import { dateOnly } from "@/lib/privacy";
 import { getDashboardData } from "@/lib/sheets";
 import { agathaPassword, authSecret, safeEqual, signSession } from "@/lib/session";
 
@@ -94,9 +109,13 @@ export async function loginFollowup(_prev: LoginState, form: FormData): Promise<
 }
 
 export async function logoutFollowup() {
+  // Sesi Cabang (dari link akses cabang): Keluar mengembalikan ke halaman cabang asalnya.
+  const cabangKode = (await getRole()) === "cabang" ? await getCabangKode() : null;
   // Hanya mengakhiri sesi menu ini; sesi dashboard utama (bila ada) tidak disentuh.
   const jar = await cookies();
   jar.delete(FOLLOWUP_COOKIE);
+  jar.delete(CABANG_COOKIE);
+  if (cabangKode) redirect(`/cabang/${cabangKode}`);
   // Sesi dashboard milik Bu Agatha (token berawalan "a.", 30 hari) ikut ditutup; sesi dashboard admin biasa tidak disentuh.
   if (jar.get(ADMIN_COOKIE)?.value?.startsWith("a.")) jar.delete(ADMIN_COOKIE);
   redirect("/tindak-lanjut/masuk");
@@ -150,7 +169,15 @@ export async function getItemDetail(segment: string, responseId: string, id: str
     const data = await getDashboardData();
     const snap = await readTracker();
     const item = snap.items.find((i) => i.segment === seg && i.id === String(id));
-    return { history: item?.history ?? "", response: responseId ? responseDetail(data, seg, String(responseId).slice(0, 40)) : null };
+    const isCabang = (await getRole()) === "cabang";
+    // Akses cabang: hanya case stasiun pilihannya; jawaban survei diambil dari case itu sendiri (bukan dari kiriman browser).
+    if (isCabang && (!item || item.station !== (await getCabangStation()))) return null;
+    const rid = String((isCabang ? item?.responseId : responseId) ?? "").slice(0, 40);
+    const response = rid ? responseDetail(data, seg, rid) : null;
+    // Akses cabang tidak pernah menerima identitas responden: nama dan No. HP dikosongkan di server, bukan hanya disembunyikan di layar.
+    // Jam kirim yang persis juga dibuang (cukup tanggal) agar tidak bisa dicocokkan ke manifes penerbangan.
+    const safe = response && isCabang ? { ...response, name: "", phone: "", email: "", submittedAt: dateOnly(response.submittedAt) } : response;
+    return { history: item?.history ?? "", response: safe };
   } catch (err) {
     console.error("Gagal memuat detail:", err);
     return null;
@@ -197,4 +224,47 @@ export async function promoteResponse(segment: string, responseId: string, klass
 export async function syncNow(): Promise<SyncStatus> {
   await requireEditor();
   return syncTracker({ minIntervalMs: 5_000, fresh: true });
+}
+
+export interface ReplyInput {
+  remarks: string;
+  status: string;
+}
+
+/**
+ * Balasan satu case oleh Cabang (juga boleh Management/Admin): remarks DITAMBAHKAN ke kolom Tindakan (isi lama tidak
+ * berubah), status hanya On Progress (Dalam proses) atau Closed (Selesai). Case yang sudah selesai tidak bisa diubah lagi.
+ * PIC, target, prioritas, klasifikasi, kategori, dan tanggal tidak tersentuh.
+ */
+export async function replyFollowupItem(segment: string, id: string, input: ReplyInput): Promise<UpdateResult> {
+  try {
+    const role = await requireReplier();
+    if (role === "cabang" && cabangWriteBlocked(clientIp(await headers()))) {
+      return { ok: false, error: "Terlalu banyak perubahan dalam waktu singkat. Coba lagi dalam beberapa menit." };
+    }
+    const seg = asSegment(segment);
+    const status = String(input?.status ?? "");
+    if (status !== "Dalam proses" && status !== "Selesai") return { ok: false, error: "Pilih status: On Progress atau Closed." };
+    const remarks = String(input?.remarks ?? "").trim();
+    if (!remarks) return { ok: false, error: "Isi remarks terlebih dulu." };
+
+    const itemId = asId(id);
+    const snap = await readTracker({ fresh: true });
+    const item = snap.items.find((i) => i.segment === seg && i.id === itemId);
+    if (!item) return { ok: false, error: "Item tidak ditemukan." };
+    if (role === "cabang" && item.station !== (await getCabangStation())) return { ok: false, error: "Item tidak ditemukan." };
+    if (item.status === "Selesai" || item.status === "Tidak perlu tindak lanjut") return { ok: false, error: "Case ini sudah selesai dan tidak bisa diubah lagi." };
+
+    const who = await actorLabel(role);
+    const action = appendRemark(item.action, who, remarks, new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10));
+    if (!action) return { ok: false, error: "Kolom Tindakan sudah penuh. Hubungi pusat." };
+    const saved = await updateItem(seg, item.id, validatePatch({ status, action }), who, item.updatedAt);
+    return { ok: true, item: { ...saved, history: "" } };
+  } catch (err) {
+    if (err instanceof ConflictError) return { ok: false, error: "Item ini baru saja diubah orang lain. Coba kirim lagi.", conflict: true };
+    if (err instanceof ValidationError) return { ok: false, error: err.message };
+    if (err instanceof Error && err.message === "Tidak berwenang mengubah data.") return { ok: false, error: err.message };
+    console.error("Gagal membalas item tindak lanjut:", err);
+    return { ok: false, error: "Gagal menyimpan ke database. Coba lagi." };
+  }
 }

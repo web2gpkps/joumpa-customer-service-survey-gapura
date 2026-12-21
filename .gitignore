@@ -21,3 +21,7 @@ https*.txt
 
 # Dokumen internal: semua .md di docs/ tidak boleh di-push ke GitHub
 docs/*.md
+
+# Supabase CLI (keadaan lokal)
+supabase/.temp
+supabase/.branches

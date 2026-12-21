@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { backupDelete, backupEnabled, backupGet, backupReconcile, backupUpsert } from "./share-backup";
 
 // Penyimpanan link akses cabang (sama dengan Airline). Produksi memakai Upstash Redis (REST); tanpa kredensial
 // Upstash, pengembangan lokal memakai berkas JSON (.data/). Di Vercel berkas tidak bisa ditulis, jadi tanpa
@@ -37,6 +38,8 @@ interface Store {
   list(): Promise<ShareLink[]>;
   update(link: ShareLink): Promise<void>;
   remove(code: string): Promise<void>;
+  /** Semua link (tanpa batas tampilan). Hanya untuk rekonsiliasi cadangan. */
+  all?(): Promise<ShareLink[]>;
 }
 
 // ---------- Upstash Redis (REST) ----------
@@ -96,6 +99,17 @@ function upstashStore(url: string, token: string): Store {
     },
     async update(link) {
       await command("SET", key(link.code), JSON.stringify(link));
+    },
+    async all() {
+      const codes = (await command("LRANGE", index, "0", "-1")) as string[];
+      if (!codes?.length) return [];
+      const out: ShareLink[] = [];
+      for (let i = 0; i < codes.length; i += 100) {
+        const part = codes.slice(i, i + 100);
+        const raws = (await command("MGET", ...part.map(key))) as unknown[];
+        out.push(...raws.map(parse).filter((l): l is ShareLink => l !== null));
+      }
+      return out;
     },
     async remove(code) {
       await call("/pipeline", [
@@ -166,6 +180,7 @@ export async function createLink(expiresAt?: string, extra?: { kind: "laporan"; 
     ...(extra && { kind: extra.kind, scope: extra.scope }),
   };
   await getStore().create(link);
+  await backupUpsert(link);
   remember(link);
   return link;
 }
@@ -178,6 +193,9 @@ export async function getLink(code: string): Promise<ShareLink | null> {
     if (link) remember(link);
     return link;
   } catch (err) {
+    // Upstash tidak terjangkau: cadangan Supabase (link yang dihapus sudah dihapus di sana, yang diputus bertanda diputus).
+    const backup = await backupGet(code);
+    if (backup) return backup;
     const cached = lastKnown.get(code);
     if (cached && Date.now() - cached.at < STALE_OK_MS) return cached.link;
     throw err instanceof ShareStoreError ? err : new ShareStoreError("Penyimpanan link bermasalah.");
@@ -195,6 +213,8 @@ export async function revokeLink(code: string): Promise<boolean> {
   if (!link) return false;
   if (!link.revokedAt) {
     link.revokedAt = new Date().toISOString();
+    // Cadangan ditutup lebih dulu, baru Upstash.
+    await backupUpsert(link);
     await s.update(link);
   }
   remember(link);
@@ -207,6 +227,8 @@ export async function deleteInactiveLink(code: string): Promise<boolean> {
   const s = getStore();
   const link = await s.get(code);
   if (!link || !isDead(link)) return false;
+  // Cadangan dihapus lebih dulu, baru Upstash: link yang dihapus tidak pernah bisa dihidupkan lagi dari cadangan.
+  await backupDelete(code);
   await s.remove(code);
   lastKnown.delete(code);
   return true;
@@ -216,4 +238,15 @@ export async function deleteAllInactiveLinks(kind: LinkKind = "cabang"): Promise
   let removed = 0;
   for (const l of (await listLinks(kind)).filter((l) => isDead(l))) if (await deleteInactiveLink(l.code)) removed++;
   return removed;
+}
+
+/**
+ * Samakan cadangan Supabase dengan Upstash (dipanggil berkala oleh sinkron survei). Mengembalikan null bila cadangan
+ * tidak aktif (mis. pengembangan lokal); melempar bila Upstash tidak terjangkau.
+ */
+export async function reconcileShareBackup(): Promise<{ pruned: number } | null> {
+  if (!backupEnabled()) return null;
+  const s = getStore();
+  if (!s.all) return null;
+  return { pruned: await backupReconcile(await s.all()) };
 }

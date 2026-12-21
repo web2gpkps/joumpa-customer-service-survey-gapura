@@ -4,7 +4,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState, useTransition } from "react";
-import { ArrowLeft, Download, ListChecks, LogOut, Presentation, RefreshCw, RotateCcw, Share2, Users } from "lucide-react";
+import { ArrowLeft, Download, ListChecks, Lock, LogOut, Presentation, RefreshCw, RotateCcw, Share2, Users } from "lucide-react";
+import type { ShareAccess } from "@/lib/admin";
 import { refreshData } from "@/app/actions";
 import { logout } from "@/app/login/actions";
 import {
@@ -30,6 +31,8 @@ import { SamplingPanel } from "./SamplingPanel";
 import { SegmentView } from "./SegmentView";
 import { ExportDialog } from "./ExportDialog";
 import { ShareDialog } from "./ShareDialog";
+import { ShareLockDialog, type ShareTarget } from "./ShareLockDialog";
+import { StationPickDialog } from "./StationPickDialog";
 import { formatDateTime, formatMonth, stationLabel, toneMark } from "./ui";
 import { useAutoRefresh } from "./useAutoRefresh";
 
@@ -48,9 +51,30 @@ export interface AksesProps {
   branchCode?: string;
 }
 
-export function Dashboard({ data, initialTab, akses }: { data: DashboardData; initialTab: Segment; akses?: AksesProps }) {
+export function Dashboard({
+  data,
+  initialTab,
+  akses,
+  shareAccess = "denied",
+}: {
+  data: DashboardData;
+  initialTab: Segment;
+  akses?: AksesProps;
+  /** Hanya halaman utama: "denied" menyembunyikan Bagikan/Share Akses Cabang, "locked" meminta PIN, "open" bebas. */
+  shareAccess?: ShareAccess;
+}) {
   const isCabang = akses?.mode === "cabang";
   const router = useRouter();
+  const [lockTarget, setLockTarget] = useState<ShareTarget | null>(null);
+  const [unlocked, setUnlocked] = useState(false);
+  const shareOpen = shareAccess === "open" || unlocked;
+  const [pickOpen, setPickOpen] = useState(false);
+  // Cabang untuk menu Tindak Lanjut: semua bandara di data kedua segmen (divalidasi ulang di server).
+  const tlStations = useMemo(() => {
+    const codes = new Set<string>();
+    for (const id of SEGMENT_IDS) for (const r of data.segments[id].responses) if (r.station) codes.add(r.station);
+    return [...codes].sort().map((code) => ({ code, name: data.airports[code] ?? code }));
+  }, [data]);
   const [tab, setTab] = useState<Segment>(initialTab);
   const [filters, setFilters] = useState<Record<Segment, Filters>>({ b2c: EMPTY_FILTERS, b2b: EMPTY_FILTERS });
   const [dialog, setDialog] = useState<"share" | "export" | "links" | null>(null);
@@ -108,8 +132,71 @@ export function Dashboard({ data, initialTab, akses }: { data: DashboardData; in
 
   const currentScope = (): ReportScope => ({ segments: [tab], filters, content: [...ALL_CONTENT] });
 
+  // Baris filter dipakai di dua tempat: di bawah header halaman dan (halaman akses cabang) di dalam mode Presentasi.
+  const filterBar = (
+    <div className="mx-auto flex max-w-[1320px] flex-wrap items-end gap-3 px-4 py-3 sm:px-6 lg:px-8">
+      <MultiSelect
+        label="Periode"
+        values={f.month}
+        onChange={(v) => setFilter("month", v)}
+        allLabel="Semua periode"
+        options={options.months.map((m) => ({ value: m, label: formatMonth(m) }))}
+        className="flex-1 basis-40 sm:max-w-60"
+      />
+      <MultiSelect
+        label="Bandara"
+        values={f.station}
+        onChange={(v) => setFilter("station", v)}
+        allLabel="Semua bandara"
+        options={options.stations.map((s) => ({ value: s, label: stationLabel(s, data.airports) }))}
+        className="flex-1 basis-40 sm:max-w-60"
+      />
+      <MultiSelect
+        label="Jenis layanan"
+        values={f.service}
+        onChange={(v) => setFilter("service", v)}
+        allLabel="Semua layanan"
+        options={options.services.map((s) => ({ value: s, label: s }))}
+        className="flex-1 basis-40 sm:max-w-80"
+      />
+      {tab === "b2b" && options.institutions.length > 0 && (
+        <MultiSelect
+          label="Instansi"
+          values={f.institution}
+          onChange={(v) => setFilter("institution", v)}
+          allLabel="Semua instansi"
+          options={options.institutions}
+          className="flex-1 basis-40 sm:max-w-80"
+        />
+      )}
+      <MultiSelect
+        label="KPI"
+        values={f.kpi}
+        onChange={(v) => setFilter("kpi", v as KpiValue[])}
+        allLabel="Semua status KPI"
+        options={KPI_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+        className="flex-1 basis-40 sm:max-w-72"
+      />
+      <div className="flex min-h-10 items-center gap-3 sm:ml-auto">
+        <p className="text-sm text-muted" aria-live="polite">
+          <span className="num font-bold text-ink">{filtered.length}</span> dari{" "}
+          <span className="num">{segment.responses.length}</span> respons
+        </p>
+        {hasFilters(f) && (
+          <button
+            onClick={() => setFilters((prev) => ({ ...prev, [tab]: EMPTY_FILTERS }))}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-brand hover:bg-brand-wash"
+          >
+            <RotateCcw aria-hidden className="size-3.5" /> Hapus filter
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div className="min-h-dvh">
+      <div className="contents lg:block lg:sticky lg:top-0 lg:z-30">
       <header className="runway border-b border-line">
         <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-4 px-4 pt-5 pb-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-4 sm:gap-5">
@@ -165,23 +252,36 @@ export function Dashboard({ data, initialTab, akses }: { data: DashboardData; in
               <Download aria-hidden className="size-4" />
               <span className="hidden sm:inline">Export</span>
             </button>
+            {isCabang && akses?.branchCode && (
+              <button
+                onClick={() => setPickOpen(true)}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-crit px-3.5 text-sm font-semibold text-white transition-colors hover:bg-crit/85"
+              >
+                <ListChecks aria-hidden className="size-4" />
+                Tindak Lanjut
+              </button>
+            )}
             {!akses && (
               <>
-                <button
-                  onClick={() => setDialog("share")}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-3.5 text-sm font-semibold text-white transition-colors hover:bg-brand-deep"
-                >
-                  <Share2 aria-hidden className="size-4" />
-                  Bagikan
-                </button>
-                <Link
-                  href="/akses-cabang"
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-brand bg-card px-3.5 text-sm font-semibold text-brand transition-colors hover:bg-brand-wash"
-                >
-                  <Users aria-hidden className="size-4" />
-                  <span className="hidden sm:inline">Share Akses Cabang</span>
-                  <span className="sm:hidden">Akses cabang</span>
-                </Link>
+                {shareAccess !== "denied" && (
+                  <>
+                    <button
+                      onClick={() => (shareOpen ? setDialog("share") : setLockTarget("share"))}
+                      className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-3.5 text-sm font-semibold text-white transition-colors hover:bg-brand-deep"
+                    >
+                      {shareOpen ? <Share2 aria-hidden className="size-4" /> : <Lock aria-hidden className="size-4" />}
+                      Bagikan
+                    </button>
+                    <button
+                      onClick={() => (shareOpen ? router.push("/akses-cabang") : setLockTarget("branch"))}
+                      className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-brand bg-card px-3.5 text-sm font-semibold text-brand transition-colors hover:bg-brand-wash"
+                    >
+                      {shareOpen ? <Users aria-hidden className="size-4" /> : <Lock aria-hidden className="size-4" />}
+                      <span className="hidden sm:inline">Share Akses Cabang</span>
+                      <span className="sm:hidden">Akses cabang</span>
+                    </button>
+                  </>
+                )}
                 <Link
                   href="/tindak-lanjut"
                   className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-crit px-3.5 text-sm font-semibold text-white transition-colors hover:bg-crit/85"
@@ -266,65 +366,9 @@ export function Dashboard({ data, initialTab, akses }: { data: DashboardData; in
         </div>
       </header>
 
-      <div className="sticky top-0 z-30 border-b border-line bg-page/90 backdrop-blur supports-[backdrop-filter]:bg-page/80">
-        <div className="mx-auto flex max-w-[1320px] flex-wrap items-end gap-3 px-4 py-3 sm:px-6 lg:px-8">
-          <MultiSelect
-            label="Periode"
-            values={f.month}
-            onChange={(v) => setFilter("month", v)}
-            allLabel="Semua periode"
-            options={options.months.map((m) => ({ value: m, label: formatMonth(m) }))}
-            className="flex-1 basis-40 sm:max-w-60"
-          />
-          <MultiSelect
-            label="Bandara"
-            values={f.station}
-            onChange={(v) => setFilter("station", v)}
-            allLabel="Semua bandara"
-            options={options.stations.map((s) => ({ value: s, label: stationLabel(s, data.airports) }))}
-            className="flex-1 basis-40 sm:max-w-60"
-          />
-          <MultiSelect
-            label="Jenis layanan"
-            values={f.service}
-            onChange={(v) => setFilter("service", v)}
-            allLabel="Semua layanan"
-            options={options.services.map((s) => ({ value: s, label: s }))}
-            className="flex-1 basis-40 sm:max-w-80"
-          />
-          {tab === "b2b" && options.institutions.length > 0 && (
-            <MultiSelect
-              label="Instansi"
-              values={f.institution}
-              onChange={(v) => setFilter("institution", v)}
-              allLabel="Semua instansi"
-              options={options.institutions}
-              className="flex-1 basis-40 sm:max-w-80"
-            />
-          )}
-          <MultiSelect
-            label="KPI"
-            values={f.kpi}
-            onChange={(v) => setFilter("kpi", v as KpiValue[])}
-            allLabel="Semua status KPI"
-            options={KPI_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-            className="flex-1 basis-40 sm:max-w-72"
-          />
-          <div className="flex min-h-10 items-center gap-3 sm:ml-auto">
-            <p className="text-sm text-muted" aria-live="polite">
-              <span className="num font-bold text-ink">{filtered.length}</span> dari{" "}
-              <span className="num">{segment.responses.length}</span> respons
-            </p>
-            {hasFilters(f) && (
-              <button
-                onClick={() => setFilters((prev) => ({ ...prev, [tab]: EMPTY_FILTERS }))}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-brand hover:bg-brand-wash"
-              >
-                <RotateCcw aria-hidden className="size-3.5" /> Hapus filter
-              </button>
-            )}
-          </div>
-        </div>
+      <div className="sticky top-0 z-30 lg:static border-b border-line bg-page/90 backdrop-blur supports-[backdrop-filter]:bg-page/80">
+        {filterBar}
+      </div>
       </div>
 
       <main
@@ -369,10 +413,25 @@ export function Dashboard({ data, initialTab, akses }: { data: DashboardData; in
           responses={filtered}
           airports={data.airports}
           filterText={filterText}
+          filterBar={akses ? filterBar : undefined}
           onClose={closePresenting}
         />
       )}
-      {!akses && <ShareDialog open={dialog === "share"} onClose={() => setDialog(null)} data={data} initialScope={currentScope} />}
+      {!akses && shareAccess !== "denied" && (
+        <>
+          <ShareDialog open={dialog === "share" && shareOpen} onClose={() => setDialog(null)} data={data} initialScope={currentScope} />
+          <ShareLockDialog
+            target={lockTarget}
+            onClose={() => setLockTarget(null)}
+            onUnlocked={(target) => {
+              setUnlocked(true);
+              setLockTarget(null);
+              if (target === "share") setDialog("share");
+              else router.push("/akses-cabang");
+            }}
+          />
+        </>
+      )}
       <ExportDialog
         open={dialog === "export"}
         onClose={() => setDialog(null)}
@@ -380,6 +439,9 @@ export function Dashboard({ data, initialTab, akses }: { data: DashboardData; in
         initialScope={currentScope}
         exportBase={isCabang && akses?.branchCode ? `/api/cabang-export/${encodeURIComponent(akses.branchCode)}` : undefined}
       />
+      {isCabang && akses?.branchCode && (
+        <StationPickDialog open={pickOpen} onClose={() => setPickOpen(false)} branchCode={akses.branchCode} stations={tlStations} />
+      )}
       {akses?.mode === "admin" && (
         <BranchShareDialog open={dialog === "links"} onClose={() => setDialog(null)} origin={akses.shareOrigin} />
       )}

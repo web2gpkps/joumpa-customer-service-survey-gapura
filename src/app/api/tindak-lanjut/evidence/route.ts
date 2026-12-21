@@ -1,8 +1,11 @@
-import { actorLabel, getRole } from "@/lib/followup/auth";
-import { signatureOk, uploadToDrive, validateFile } from "@/lib/followup/evidence";
+import { actorLabel, getCabangStation, getRole } from "@/lib/followup/auth";
+import { cabangWriteBlocked } from "@/lib/followup/cabang";
+import { clientIp } from "@/lib/guess-limit";
+import { contentOk, validateFile } from "@/lib/followup/evidence";
+import { EvidenceError, storeEvidence } from "@/lib/followup/evidence-store";
 import { EVIDENCE_MAX_BYTES, EVIDENCE_MAX_FILES, EVIDENCE_TITLE_MAX, evidenceFileName, extOf } from "@/lib/followup/evidence-shared";
 import { ConflictError, ValidationError, addEvidence, readTracker } from "@/lib/followup/tracker";
-import { canEdit, type EvidenceEntry, type Segment } from "@/lib/followup/types";
+import { CLOSED_STATUSES, canReply, type EvidenceEntry, type Segment } from "@/lib/followup/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -16,12 +19,15 @@ interface FileResult {
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 /**
- * Unggah evidence satu item. Hanya admin dan management. Setiap berkas dikirim ke Google Drive, lalu tautannya ditambahkan
+ * Unggah evidence satu item. Admin, management, dan akses cabang (cabang hanya untuk case stasiun pilihannya). Setiap berkas dikirim ke Google Drive, lalu tautannya ditambahkan
  * ke kolom Link Evidence di sheet. Berkas yang gagal dilaporkan satu per satu supaya bisa diunggah ulang tanpa mengulang yang berhasil.
  */
 export async function POST(request: Request) {
   const role = await getRole();
-  if (!canEdit(role)) return json({ error: "Tidak berwenang mengunggah evidence." }, 403);
+  if (!canReply(role)) return json({ error: "Tidak berwenang mengunggah evidence." }, 403);
+  if (role === "cabang" && cabangWriteBlocked(clientIp(request.headers))) {
+    return json({ error: "Terlalu banyak unggahan dalam waktu singkat. Coba lagi dalam beberapa menit." }, 429);
+  }
 
   // Perlindungan CSRF: permintaan harus berasal dari halaman yang sama.
   const origin = request.headers.get("origin");
@@ -60,6 +66,8 @@ export async function POST(request: Request) {
   const snap = await readTracker({ fresh: true });
   const item = snap.items.find((i) => i.segment === segment && i.id === id);
   if (!item) return json({ error: "Item tidak ditemukan." }, 404);
+  if (role === "cabang" && item.station !== (await getCabangStation())) return json({ error: "Item tidak ditemukan." }, 404);
+  if (role === "cabang" && CLOSED_STATUSES.includes(item.status)) return json({ error: "Case ini sudah selesai; evidence tidak bisa ditambah lagi." }, 409);
 
   const results: FileResult[] = [];
   const done: EvidenceEntry[] = [];
@@ -74,17 +82,17 @@ export async function POST(request: Request) {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const ext = extOf(file.name);
-      if (!signatureOk(ext, bytes)) {
+      if (!(await contentOk(ext, bytes))) {
         results.push({ index, ok: false, error: "Isi berkas tidak sesuai dengan jenisnya." });
         continue;
       }
       const name = evidenceFileName({ id: item.id, date: item.date, station: item.station, title, ext });
-      const uploaded = await uploadToDrive(name, bytes);
+      const uploaded = await storeEvidence({ name, bytes, uploader: await actorLabel(role), station: item.station, item: item.id });
       done.push({ title, url: uploaded.url });
       results.push({ index, ok: true });
     } catch (err) {
       console.error("Unggah evidence gagal:", err);
-      results.push({ index, ok: false, error: err instanceof Error ? err.message : "Unggahan gagal." });
+      results.push({ index, ok: false, error: err instanceof EvidenceError || err instanceof Error ? err.message : "Unggahan gagal." });
     }
   }
 

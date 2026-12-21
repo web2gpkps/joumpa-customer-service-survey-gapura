@@ -5,6 +5,7 @@ import { ADMIN_COOKIE, verifyDashboardSession } from "@/lib/session";
  * Semua halaman dan API dikunci untuk admin kecuali:
  * - /login
  * - /tindak-lanjut dan /api/tindak-lanjut/*   dijaga password bertingkat dan token di dalamnya sendiri
+ * - /api/survey-sync   penyalin data survei dari pg_cron; dijaga rahasia di route-nya
  * - /cabang/<kode>   halaman cabang; kodenya dicek di halaman itu sendiri
  * - /api/cabang-export/<kode>   export untuk pemegang link cabang; kodenya dicek di route itu sendiri
  * - /p/<kode>        laporan hanya-baca dari tombol Bagikan; kodenya dicek di halaman itu sendiri
@@ -19,6 +20,8 @@ const isPublicPath = (p: string) =>
   p === "/tindak-lanjut" ||
   p.startsWith("/tindak-lanjut/") ||
   p.startsWith("/api/tindak-lanjut/") ||
+  // Penyalin data survei (dipanggil pg_cron di Supabase); dijaga rahasia FOLLOWUP_MIRROR_SECRET di route-nya.
+  p === "/api/survey-sync" ||
   (p.startsWith("/cabang/") && p.length > "/cabang/".length) ||
   (p.startsWith("/api/cabang-export/") && p.length > "/api/cabang-export/".length) ||
   (p.startsWith("/p/") && p.length > "/p/".length) ||

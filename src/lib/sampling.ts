@@ -49,7 +49,7 @@ export async function getSamplingData(): Promise<SamplingData> {
   const { headers, base } = await sheetsApi();
   const url = `${base}/values/${encodeURIComponent(`'${SAMPLING_SHEET}'`)}?valueRenderOption=FORMATTED_VALUE`;
   const res = await fetch(url, { headers, cache: "no-store" });
-  if (!res.ok) throw new Error(`Sheet "${SAMPLING_SHEET}" tidak bisa dibaca (Google Sheets API ${res.status}).`);
+  if (!res.ok) throw new Error(`Data "${SAMPLING_SHEET}" tidak bisa dibaca dari Database (kode ${res.status}).`);
   const rows = ((await res.json()) as { values?: string[][] }).values ?? [];
   const data = parseSampling(rows);
   cache = { at: Date.now(), data };

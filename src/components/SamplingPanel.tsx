@@ -324,6 +324,8 @@ export function SamplingPanel({
   const outside = useMemo(() => (filtered ? allOutside.filter((g) => codes.has(g.code)) : allOutside), [allOutside, codes, filtered]);
   const outsideTotal = sumCount(outside);
   const [showOutside, setShowOutside] = useState(false);
+  // Kartu ini bawaan tersembunyi; ringkasan dan blok cabang tampil setelah tombol Lihat ditekan.
+  const [cardOpen, setCardOpen] = useState(false);
 
   const outsideByCode = useMemo(() => {
     const map = new Map<string, OutsideGroup[]>();
@@ -364,7 +366,20 @@ export function SamplingPanel({
         description={`Sumber: Realtime Database Target Sampling (dihitung dari seluruh respons, tidak terpengaruh filter periode, jenis layanan, dan KPI). ${
           filtered ? "Menampilkan bandara yang dipilih." : "Pilih Bandara di atas untuk melihat satu atau beberapa cabang."
         }`}
+        action={
+          <button
+            type="button"
+            onClick={() => setCardOpen((v) => !v)}
+            aria-expanded={cardOpen}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-line-strong bg-card px-3 text-sm font-semibold text-ink transition-colors hover:border-ink-2"
+          >
+            <ChevronDown aria-hidden className={`size-4 transition-transform ${cardOpen ? "rotate-180" : ""}`} />
+            {cardOpen ? "Sembunyikan" : "Lihat"}
+          </button>
+        }
       />
+      {cardOpen && (
+      <>
       <div className="grid grid-cols-2 gap-3 border-b border-line px-5 py-4 sm:grid-cols-4 sm:px-6">
         {[
           ["Target", String(sum.target), ""],
@@ -445,6 +460,8 @@ export function SamplingPanel({
             </div>
           )}
         </div>
+      )}
+      </>
       )}
     </section>
   );

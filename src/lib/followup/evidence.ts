@@ -5,7 +5,7 @@
  *
  * Env: EVIDENCE_UPLOAD_URL (alamat Web App) dan EVIDENCE_UPLOAD_TOKEN (token rahasia). Panduan: integrations/apps-script-evidence-upload.gs
  */
-import { ALL_EVIDENCE_EXTS, EVIDENCE_MAX_BYTES, extOf } from "./evidence-shared";
+import { ALL_EVIDENCE_EXTS, EVIDENCE_MAX_BYTES, extOf, formatBytes } from "./evidence-shared";
 
 export const evidenceConfigured = (): boolean =>
   Boolean(process.env.EVIDENCE_UPLOAD_URL?.trim() && (process.env.EVIDENCE_UPLOAD_TOKEN?.trim().length ?? 0) >= 24);
@@ -14,7 +14,7 @@ const starts = (b: Uint8Array, sig: number[], at = 0) => sig.every((v, i) => b[a
 
 /** Cek tanda tangan berkas supaya ekstensi tidak sekadar ganti nama (mis. .exe dinamai .pdf). */
 export function signatureOk(ext: string, b: Uint8Array): boolean {
-  if (b.length < 8) return ext === "txt" || ext === "csv";
+  if (b.length < 8) return false;
   switch (ext) {
     case "pdf":
       return starts(b, [0x25, 0x50, 0x44, 0x46]);
@@ -32,19 +32,39 @@ export function signatureOk(ext: string, b: Uint8Array): boolean {
     case "docx":
     case "pptx":
     case "xlsx":
-    case "odt":
       return starts(b, [0x50, 0x4b, 0x03, 0x04]);
-    case "doc":
-    case "ppt":
-    case "xls":
-      return starts(b, [0xd0, 0xcf, 0x11, 0xe0]);
-    case "rtf":
-      return starts(b, [0x7b, 0x5c, 0x72, 0x74, 0x66]);
-    case "txt":
-    case "csv":
-      return !b.slice(0, 2000).includes(0); // teks biasa tidak memuat byte nol
     default:
       return false;
+  }
+}
+
+/** Bagian wajib tiap jenis OOXML; zip sembarang (jar, apk, arsip lain) yang dinamai .docx ditolak. */
+const OOXML_MAIN: Record<string, RegExp> = {
+  docx: /^word\/document\d*\.xml$/i,
+  xlsx: /^xl\/workbook\.xml$/i,
+  pptx: /^ppt\/presentation\.xml$/i,
+};
+const OOXML_MAX_ENTRIES = 3000;
+
+/**
+ * Pemeriksaan isi lengkap: tanda tangan berkas, dan untuk docx/xlsx/pptx struktur OOXML-nya (hanya membaca daftar isi zip,
+ * tidak mengurai isinya): harus ada [Content_Types].xml dan bagian utama jenisnya, tanpa makro (vbaProject.bin) atau objek tertanam yang dapat dijalankan.
+ */
+export async function contentOk(ext: string, b: Uint8Array): Promise<boolean> {
+  if (!signatureOk(ext, b)) return false;
+  const main = OOXML_MAIN[ext];
+  if (!main) return true;
+  try {
+    const { default: JSZip } = await import("jszip");
+    const zip = await JSZip.loadAsync(b);
+    const names = Object.keys(zip.files);
+    if (names.length > OOXML_MAX_ENTRIES) return false;
+    if (!names.includes("[Content_Types].xml")) return false;
+    if (!names.some((n) => main.test(n))) return false;
+    if (names.some((n) => /vbaProject\.bin$|\.(exe|dll|bat|cmd|com|scr|js|vbs|jar|ps1|sh)$|(^|\/)(embeddings|activeX)\//i.test(n))) return false;
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -52,11 +72,11 @@ export function validateFile(file: { name: string; size: number }): string | nul
   const ext = extOf(file.name);
   if (!ALL_EVIDENCE_EXTS.includes(ext)) return "Jenis berkas tidak didukung.";
   if (file.size <= 0) return "Berkas kosong.";
-  if (file.size > EVIDENCE_MAX_BYTES) return "Ukuran berkas melebihi 10 MB.";
+  if (file.size > EVIDENCE_MAX_BYTES) return `Ukuran berkas melebihi ${formatBytes(EVIDENCE_MAX_BYTES)}.`;
   return null;
 }
 
-const MIME: Record<string, string> = {
+export const MIME: Record<string, string> = {
   pdf: "application/pdf",
   doc: "application/msword",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -83,7 +103,7 @@ export interface UploadedFile {
 
 /** Kirim satu berkas ke Drive. Melempar galat berpesan jelas bila gagal. */
 export async function uploadToDrive(fileName: string, bytes: Uint8Array): Promise<UploadedFile> {
-  if (!evidenceConfigured()) throw new Error("Penyimpanan evidence belum tersambung ke Google Drive.");
+  if (!evidenceConfigured()) throw new Error("Penyimpanan evidence belum tersambung ke Database.");
   const ext = extOf(fileName);
   let res: Response;
   try {
@@ -101,15 +121,15 @@ export async function uploadToDrive(fileName: string, bytes: Uint8Array): Promis
       signal: AbortSignal.timeout(90_000),
     });
   } catch {
-    throw new Error("Google Drive tidak merespons.");
+    throw new Error("Database tidak merespons.");
   }
-  if (!res.ok) throw new Error(`Google Drive menolak unggahan (${res.status}).`);
+  if (!res.ok) throw new Error(`Database menolak unggahan (${res.status}).`);
   let out: { ok?: boolean; url?: string; name?: string; error?: string };
   try {
     out = await res.json();
   } catch {
-    throw new Error("Balasan Google Drive tidak dikenali.");
+    throw new Error("Balasan Database tidak dikenali.");
   }
-  if (!out.ok || !out.url || !/^https:\/\/(drive|docs)\.google\.com\//.test(out.url)) throw new Error(out.error || "Unggahan ke Google Drive gagal.");
+  if (!out.ok || !out.url || !/^https:\/\/(drive|docs)\.google\.com\//.test(out.url)) throw new Error(out.error || "Unggahan ke Database gagal.");
   return { url: out.url, name: out.name ?? fileName };
 }

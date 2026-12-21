@@ -7,7 +7,6 @@ import {
   FileImage,
   FileSpreadsheet,
   FileText,
-  ExternalLink,
   LoaderCircle,
   Paperclip,
   Presentation,
@@ -15,11 +14,10 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { getItemDetail, promoteResponse, updateFollowupItem, type ItemDetail } from "@/app/tindak-lanjut/actions";
+import { getItemDetail, promoteResponse, replyFollowupItem, updateFollowupItem, type ItemDetail } from "@/app/tindak-lanjut/actions";
 import {
   CLASSES,
   PRIORITIES,
-  STATUSES,
   canEdit,
   categoriesFor,
   parseEvidence,
@@ -33,6 +31,7 @@ import {
   EVIDENCE_GROUPS,
   EVIDENCE_MAX_BYTES,
   EVIDENCE_MAX_FILES,
+  EVIDENCE_RAW_MAX_BYTES,
   EVIDENCE_TITLE_MAX,
   acceptFor,
   extOf,
@@ -40,6 +39,10 @@ import {
   groupOfExt,
   type EvidenceGroup,
 } from "@/lib/followup/evidence-shared";
+import { EvidenceList } from "@/components/followup/EvidenceList";
+import { compressEvidence } from "@/lib/followup/evidence-compress";
+import { CABANG_REMARK_MAX } from "@/lib/followup/cabang";
+import type { PackageSummary } from "@/lib/followup/package-core";
 import { formatDate } from "@/lib/format";
 import { PRIORITY_TONE, STATUS_TONE, daysUntil, formatIdx, isClosed } from "./shared";
 
@@ -76,6 +79,7 @@ interface Staged {
   file: File;
   title: string;
   error?: string; // alasan gagal pada percobaan terakhir
+  note?: string; // mis. "Dikecilkan dari 4,2 MB"
 }
 
 type Popup =
@@ -100,15 +104,25 @@ export function FollowupDrawer({
   role,
   onClose,
   onSaved,
+  onResult,
   onPromoted,
+  packages = [],
+  onGoPackage,
 }: {
+  /** Paket laporan cabang (untuk kotak "Tindak Lanjut Cabang"); kosong bila tidak ada. */
+  packages?: PackageSummary[];
+  onGoPackage?: (focus: { code?: string; station?: string; category?: string }) => void;
   selection: Selection;
   role: Role;
   onClose: () => void;
   onSaved: (item: FollowupItem) => void;
+  /** Dipanggil setelah simpan berhasil; panel menutup sendiri dan induknya menampilkan keterangan berhasil. */
+  onResult: (text: string) => void;
   onPromoted: () => void;
 }) {
   const editable = canEdit(role);
+  /** Akses cabang: hanya menambah remarks (tidak menimpa tindakan lama), status On Progress/Closed, dan evidence. Tanpa identitas responden. */
+  const isCabang = role === "cabang";
   const isItem = selection.kind === "item";
   const item = isItem ? selection.item : null;
   const segment = selection.item.segment;
@@ -121,9 +135,12 @@ export function FollowupDrawer({
   const [pending, start] = useTransition();
   const [promoteClass, setPromoteClass] = useState<string>("Saran Perbaikan");
   const [staged, setStaged] = useState<Staged[]>([]);
+  const [compressing, setCompressing] = useState(false);
   const [phase, setPhase] = useState<"idle" | "saving" | "uploading">("idle");
   const [popup, setPopup] = useState<Popup | null>(null);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
+  const [remark, setRemark] = useState("");
+  const [statusChoice, setStatusChoice] = useState<"" | "Dalam proses" | "Selesai">("");
   const closeRef = useRef<HTMLButtonElement>(null);
   const okRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<Element | null>(null);
@@ -173,25 +190,49 @@ export function FollowupDrawer({
 
   const dirty = item && draft ? JSON.stringify(draft) !== baseline : false;
   const busy = phase !== "idle" || pending;
-  const canSave = (dirty || staged.length > 0) && !busy;
+  /** Form manajemen: Tindakan wajib terisi dan status dipilih (On Progress atau Closed) sebelum Submit aktif. */
+  const statusPicked = draft?.status === "Dalam proses" || draft?.status === "Selesai" ? draft.status : "";
+  const formReady = !!draft && draft.action.trim() !== "" && statusPicked !== "";
+  const canSave = formReady && (dirty || staged.length > 0) && !busy;
 
   /* ── evidence: pilih berkas ── */
-  const pickFiles = (files: FileList | null, group: EvidenceGroup) => {
+  const pickFiles = async (files: FileList | null, group: EvidenceGroup) => {
     if (!files?.length) return;
     const notes: string[] = [];
     const next: Staged[] = [];
-    for (const file of Array.from(files)) {
-      const ext = extOf(file.name);
-      if (!ALL_EVIDENCE_EXTS.includes(ext) || groupOfExt(ext) !== group) notes.push(`${file.name}: jenis berkas tidak sesuai pilihan ${EVIDENCE_GROUPS[group].label}.`);
-      else if (file.size > EVIDENCE_MAX_BYTES) notes.push(`${file.name}: ukuran melebihi ${formatBytes(EVIDENCE_MAX_BYTES)}.`);
-      else if (file.size === 0) notes.push(`${file.name}: berkas kosong.`);
-      else next.push({ key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, file, title: "" });
-    }
     const room = EVIDENCE_MAX_FILES - staged.length;
-    if (next.length > room) notes.push(`Maksimal ${EVIDENCE_MAX_FILES} berkas sekali simpan.`);
-    setStaged((cur) => [...cur, ...next.slice(0, Math.max(0, room))]);
-    setMessage(notes.length ? notes.join(" ") : null);
     setEvidenceOpen(true);
+    setCompressing(true);
+    try {
+      for (const file of Array.from(files)) {
+        if (next.length >= Math.max(0, room)) {
+          notes.push(`Maksimal ${EVIDENCE_MAX_FILES} berkas sekali simpan.`);
+          break;
+        }
+        const ext = extOf(file.name);
+        if (!ALL_EVIDENCE_EXTS.includes(ext) || groupOfExt(ext) !== group) notes.push(`${file.name}: jenis berkas tidak sesuai pilihan ${EVIDENCE_GROUPS[group].label}.`);
+        else if (file.size === 0) notes.push(`${file.name}: berkas kosong.`);
+        else if (file.size > EVIDENCE_RAW_MAX_BYTES) notes.push(`${file.name}: ukuran melebihi ${formatBytes(EVIDENCE_RAW_MAX_BYTES)}.`);
+        else {
+          // Dikecilkan di browser dulu (foto dan Word/Excel/PPT bergambar), baru dicek batas ukuran.
+          const packed = await compressEvidence(file);
+          if (packed.file.size > EVIDENCE_MAX_BYTES) {
+            notes.push(`${file.name}: ${formatBytes(packed.file.size)} masih melebihi batas ${formatBytes(EVIDENCE_MAX_BYTES)}${ext === "pdf" ? " (PDF tidak bisa dikecilkan otomatis; kecilkan lewat aplikasi PDF)" : ""}.`);
+            continue;
+          }
+          next.push({
+            key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            file: packed.file,
+            title: "",
+            note: packed.changed ? `Dikecilkan dari ${formatBytes(packed.originalSize)}` : undefined,
+          });
+        }
+      }
+    } finally {
+      setCompressing(false);
+    }
+    setStaged((cur) => [...cur, ...next.slice(0, Math.max(0, EVIDENCE_MAX_FILES - cur.length))]);
+    setMessage(notes.length ? notes.join(" ") : null);
   };
 
   /** Kirim berkas yang masih tertunda; mengembalikan daftar yang gagal beserta alasannya. */
@@ -242,16 +283,24 @@ export function FollowupDrawer({
       return;
     }
     setStaged([]);
-    setPopup({
-      kind: "ok",
-      title: uploadedCount && tindakLanjutSaved ? "Tindak Lanjut & Evidence tersimpan" : uploadedCount ? "Evidence tersimpan" : "Tindak Lanjut tersimpan",
-      text: uploadedCount ? "Perubahan sudah masuk ke database dan berkas evidence sudah tersimpan." : "Perubahan sudah masuk ke database.",
-    });
-    getItemDetail(segment, responseId, itemId).then(setDetail);
+    onResult(
+      `Berhasil: ${uploadedCount && tindakLanjutSaved ? "tindak lanjut dan evidence" : uploadedCount ? "evidence" : "tindak lanjut"} ${itemRef.current?.id ?? ""} tersimpan. ${
+        uploadedCount ? "Perubahan masuk ke database dan berkas evidence tersimpan." : "Perubahan sudah masuk ke database."
+      }`,
+    );
+    onClose();
   };
 
   const save = () => {
     if (!item || !draft) return;
+    if (!draft.action.trim()) {
+      setMessage("Isi Tindakan yang dilakukan dulu.");
+      return;
+    }
+    if (!statusPicked) {
+      setMessage("Pilih status dulu (On Progress atau Closed).");
+      return;
+    }
     if (staged.some((s) => !s.title.trim())) {
       setEvidenceOpen(true);
       setMessage("Isi judul evidence untuk setiap berkas sebelum menyimpan.");
@@ -273,7 +322,7 @@ export function FollowupDrawer({
             setDraft(draftOf(res.item));
             lastBaseline.current = JSON.stringify(draftOf(res.item));
           }
-          setMessage(res.error);
+          setMessage(`Gagal menyimpan: ${res.error}`);
           setPhase("idle");
           return;
         }
@@ -290,6 +339,49 @@ export function FollowupDrawer({
       } else {
         setPhase("idle");
         finishUpload([], null, tindakLanjutSaved, 0);
+      }
+    });
+  };
+
+  /** Balasan cabang: remarks ditambahkan ke Tindakan, status On Progress/Closed, lalu evidence (bila ada). */
+  const saveCabang = () => {
+    if (!item || busy) return;
+    if (!remark.trim()) {
+      setMessage("Isi remarks dulu.");
+      return;
+    }
+    if (!statusChoice) {
+      setMessage("Pilih status dulu (On Progress atau Closed).");
+      return;
+    }
+    if (staged.some((s) => !s.title.trim())) {
+      setEvidenceOpen(true);
+      setMessage("Isi judul evidence untuk setiap berkas sebelum mengirim.");
+      return;
+    }
+    setMessage(null);
+    start(async () => {
+      setPhase("saving");
+      const res = await replyFollowupItem(item.segment, item.id, { remarks: remark, status: statusChoice });
+      if (!res.ok) {
+        if (res.item) onSaved(res.item);
+        setMessage(`Gagal menyimpan: ${res.error}`);
+        setPhase("idle");
+        return;
+      }
+      onSaved(res.item);
+      setDraft(draftOf(res.item));
+      lastBaseline.current = JSON.stringify(draftOf(res.item));
+      setRemark("");
+      setStatusChoice("");
+      if (staged.length) {
+        setPhase("uploading");
+        const { failed, saved } = await uploadStaged(staged);
+        setPhase("idle");
+        finishUpload(failed, saved, true, staged.length - failed.length);
+      } else {
+        setPhase("idle");
+        finishUpload([], null, true, 0);
       }
     });
   };
@@ -325,6 +417,102 @@ export function FollowupDrawer({
   const evidence = item ? parseEvidence(item.evidence) : [];
   const fileInputs = useRef<Partial<Record<EvidenceGroup, HTMLInputElement | null>>>({});
 
+  const evidenceBlock = (
+    <details
+      open={evidenceOpen}
+      onToggle={(e) => setEvidenceOpen((e.currentTarget as HTMLDetailsElement).open)}
+      className="rounded-lg border border-line bg-sunken px-3 py-2"
+    >
+      <summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink-2">
+        <Paperclip aria-hidden className="size-4" />
+        Upload Evidence
+        {staged.length > 0 && <span className="num rounded-md bg-brand-wash px-1.5 text-xs text-brand">{staged.length} berkas</span>}
+      </summary>
+      <div className="mt-3 space-y-3">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih jenis berkas">
+          {(Object.keys(EVIDENCE_GROUPS) as EvidenceGroup[]).map((g) => {
+            const Icon = GROUP_ICON[g];
+            return (
+              <span key={g}>
+                <input
+                  ref={(el) => {
+                    fileInputs.current[g] = el;
+                  }}
+                  type="file"
+                  multiple
+                  accept={acceptFor(g)}
+                  className="sr-only"
+                  tabIndex={-1}
+                  onChange={(e) => {
+                    pickFiles(e.target.files, g);
+                    e.target.value = "";
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={busy || compressing || staged.length >= EVIDENCE_MAX_FILES}
+                  onClick={() => fileInputs.current[g]?.click()}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line-strong bg-card px-3 text-sm font-semibold text-ink hover:border-ink-2 disabled:opacity-50"
+                >
+                  <Icon aria-hidden className="size-4" />
+                  {EVIDENCE_GROUPS[g].label}
+                </button>
+              </span>
+            );
+          })}
+        </div>
+        <p className="text-xs text-muted">
+          Maksimal {EVIDENCE_MAX_FILES} berkas, masing-masing sampai {formatBytes(EVIDENCE_MAX_BYTES)}. Foto dan dokumen Word/Excel/PPT yang
+          bergambar dikecilkan otomatis (tetap tajam). Nama berkas di penyimpanan otomatis berbentuk ID, tanggal, bandara, lalu judul yang Anda ketik.
+        </p>
+        {compressing && (
+          <p role="status" className="inline-flex items-center gap-2 text-xs font-semibold text-ink-2">
+            <LoaderCircle aria-hidden className="size-3.5 animate-spin" /> Menyiapkan berkas…
+          </p>
+        )}
+
+        {staged.length > 0 && (
+          <ul className="space-y-3">
+            {staged.map((s) => {
+              const Icon = GROUP_ICON[groupOfExt(extOf(s.file.name)) ?? "dokumen"];
+              return (
+                <li key={s.key} className="rounded-lg border border-line bg-card p-3">
+                  <div className="flex items-center gap-2 text-sm">
+                    <Icon aria-hidden className="size-4 shrink-0 text-ink-2" />
+                    <span className="min-w-0 flex-1 truncate font-semibold text-ink" title={s.file.name}>
+                      {s.file.name}
+                    </span>
+                    <span className="num shrink-0 text-xs text-muted">{formatBytes(s.file.size)}</span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setStaged((cur) => cur.filter((x) => x.key !== s.key))}
+                      aria-label={`Hapus ${s.file.name}`}
+                      className="grid size-8 shrink-0 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink disabled:opacity-50"
+                    >
+                      <X aria-hidden className="size-4" />
+                    </button>
+                  </div>
+                  <input
+                    value={s.title}
+                    onChange={(e) => setStaged((cur) => cur.map((x) => (x.key === s.key ? { ...x, title: e.target.value, error: undefined } : x)))}
+                    maxLength={EVIDENCE_TITLE_MAX}
+                    disabled={busy}
+                    aria-label={`Judul evidence untuk ${s.file.name}`}
+                    placeholder="Contoh: Foto briefing petugas di loket check-in"
+                    className={`${FIELD} mt-2 placeholder:text-muted/60`}
+                  />
+                  {s.note && !s.error && <p className="mt-1.5 text-xs text-muted">{s.note}.</p>}
+                  {s.error && <p className="mt-1.5 text-xs font-semibold text-crit">{s.error}</p>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </details>
+  );
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Detail tindak lanjut">
       <button aria-label="Tutup detail" onClick={() => !popup && onClose()} className="absolute inset-0 bg-ink/40" tabIndex={-1} />
@@ -351,7 +539,7 @@ export function FollowupDrawer({
             </button>
           </div>
 
-          {isItem && item && (
+          {isItem && item && !isCabang && (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-card px-3 py-2.5">
               <span className="text-sm font-semibold text-ink">Laporan case ini</span>
               <span className="flex gap-2">
@@ -363,6 +551,47 @@ export function FollowupDrawer({
                 </a>
               </span>
             </div>
+          )}
+
+          {isItem && item && !isCabang && onGoPackage && (
+            <section className="mt-3 rounded-lg border border-line bg-card px-3 py-3" aria-label="Tindak lanjut cabang">
+              <h3 className="text-sm font-bold text-ink">Tindak Lanjut Cabang {item.station}</h3>
+              {(() => {
+                const mine = packages.filter((p) => p.ids.includes(item.id));
+                if (mine.length === 0)
+                  return (
+                    <>
+                      <p className="mt-1 text-sm text-muted">Case ini belum masuk paket laporan cabang.</p>
+                      {editable && (
+                        <button
+                          type="button"
+                          onClick={() => onGoPackage({ station: item.station, category: item.category })}
+                          className="mt-2 inline-flex min-h-9 items-center rounded-lg border border-line-strong bg-sunken px-3 text-xs font-semibold text-ink hover:border-ink-2"
+                        >
+                          Buat paket untuk {item.station} / {item.category}
+                        </button>
+                      )}
+                    </>
+                  );
+                return (
+                  <ul className="mt-2 space-y-2">
+                    {mine.map((p) => (
+                      <li key={p.code} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span className="min-w-0">
+                          <span className="font-mono text-xs font-semibold text-ink">{p.code}</span>
+                          <span className="block text-xs text-muted">
+                            {p.category} · survei {p.from} sampai {p.to} · dibuat {p.createdAt.slice(0, 10)}
+                          </span>
+                        </span>
+                        <button type="button" onClick={() => onGoPackage({ code: p.code })} className="inline-flex min-h-9 items-center rounded-lg bg-ink px-3 text-xs font-semibold text-white hover:bg-ink-2">
+                          Buka paket
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                );
+              })()}
+            </section>
           )}
 
           {isItem && draft && item && editable && (
@@ -427,6 +656,8 @@ export function FollowupDrawer({
             {r && (
               <div className="mt-3 space-y-4">
                 <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+                  {!isCabang && (
+                    <>
                   <div>
                     <dt className="text-xs text-muted">Nama</dt>
                     <dd className="font-semibold text-ink">{r.name || "-"}</dd>
@@ -448,6 +679,8 @@ export function FollowupDrawer({
                     <dt className="text-xs text-muted">Email</dt>
                     <dd className="font-semibold text-ink">{r.email || <span className="font-normal text-muted">Tidak ditanyakan di formulir</span>}</dd>
                   </div>
+                    </>
+                  )}
                   <div>
                     <dt className="text-xs text-muted">Masuk pada</dt>
                     <dd className="text-ink">{r.submittedAt || "-"}</dd>
@@ -509,7 +742,7 @@ export function FollowupDrawer({
           {isItem && draft && item && (
             <section aria-label="Tindak lanjut" className="card relative p-5">
               <div className="flex items-baseline justify-between gap-3">
-                <p className="eyebrow">Tindak lanjut management</p>
+                <p className="eyebrow">{isCabang ? "Tindak lanjut" : "Tindak lanjut management"}</p>
                 {days !== null && !isClosed(item.status) && (
                   <span className={`text-xs font-semibold ${days < 0 ? "text-crit" : days <= 3 ? "text-warn" : "text-muted"}`}>
                     {days < 0 ? `Terlambat ${-days} hari` : days === 0 ? "Jatuh tempo hari ini" : `${days} hari lagi`}
@@ -519,27 +752,10 @@ export function FollowupDrawer({
 
               {editable ? (
                 <div className="mt-3 space-y-4">
-                  <div role="radiogroup" aria-label="Status" className="grid grid-cols-2 gap-2">
-                    {STATUSES.map((s) => (
-                      <button
-                        key={s}
-                        role="radio"
-                        aria-checked={draft.status === s}
-                        onClick={() => set("status", s)}
-                        className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 text-left text-sm font-semibold transition-colors ${
-                          draft.status === s ? "border-brand bg-brand-wash text-ink" : "border-line-strong bg-card text-ink-2 hover:border-ink-2"
-                        }`}
-                      >
-                        <span className={`size-2.5 shrink-0 rounded-full ${STATUS_TONE[s].dot}`} aria-hidden />
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-
                   <Field label="PIC" hint="Siapa yang bertanggung jawab menindaklanjuti.">
                     <input value={draft.pic} onChange={(e) => set("pic", e.target.value)} maxLength={80} className={FIELD} />
                   </Field>
-                  <Field label="Tindakan yang dilakukan">
+                  <Field label="Tindakan yang dilakukan (wajib diisi)">
                     <textarea
                       value={draft.action}
                       onChange={(e) => set("action", e.target.value)}
@@ -557,98 +773,20 @@ export function FollowupDrawer({
                       <input type="date" value={draft.done} onChange={(e) => set("done", e.target.value)} className={FIELD} />
                     </Field>
                   </div>
-                  <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm text-ink">
-                    <input type="checkbox" checked={draft.contacted} onChange={(e) => set("contacted", e.target.checked)} className="size-4 accent-[var(--color-brand)]" />
-                    {who} sudah dihubungi
-                  </label>
+                  {evidenceBlock}
 
-                  <details
-                    open={evidenceOpen}
-                    onToggle={(e) => setEvidenceOpen((e.currentTarget as HTMLDetailsElement).open)}
-                    className="rounded-lg border border-line bg-sunken px-3 py-2"
-                  >
-                    <summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink-2">
-                      <Paperclip aria-hidden className="size-4" />
-                      Upload Evidence
-                      {staged.length > 0 && <span className="num rounded-md bg-brand-wash px-1.5 text-xs text-brand">{staged.length} berkas</span>}
-                    </summary>
-                    <div className="mt-3 space-y-3">
-                      <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih jenis berkas">
-                        {(Object.keys(EVIDENCE_GROUPS) as EvidenceGroup[]).map((g) => {
-                          const Icon = GROUP_ICON[g];
-                          return (
-                            <span key={g}>
-                              <input
-                                ref={(el) => {
-                                  fileInputs.current[g] = el;
-                                }}
-                                type="file"
-                                multiple
-                                accept={acceptFor(g)}
-                                className="sr-only"
-                                tabIndex={-1}
-                                onChange={(e) => {
-                                  pickFiles(e.target.files, g);
-                                  e.target.value = "";
-                                }}
-                              />
-                              <button
-                                type="button"
-                                disabled={busy || staged.length >= EVIDENCE_MAX_FILES}
-                                onClick={() => fileInputs.current[g]?.click()}
-                                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line-strong bg-card px-3 text-sm font-semibold text-ink hover:border-ink-2 disabled:opacity-50"
-                              >
-                                <Icon aria-hidden className="size-4" />
-                                {EVIDENCE_GROUPS[g].label}
-                              </button>
-                            </span>
-                          );
-                        })}
-                      </div>
-                      <p className="text-xs text-muted">
-                        Maksimal {EVIDENCE_MAX_FILES} berkas, masing-masing sampai {formatBytes(EVIDENCE_MAX_BYTES)}. Nama berkas di penyimpanan otomatis
-                        berbentuk ID, tanggal, bandara, lalu judul yang Anda ketik.
-                      </p>
-
-                      {staged.length > 0 && (
-                        <ul className="space-y-3">
-                          {staged.map((s) => {
-                            const Icon = GROUP_ICON[groupOfExt(extOf(s.file.name)) ?? "dokumen"];
-                            return (
-                              <li key={s.key} className="rounded-lg border border-line bg-card p-3">
-                                <div className="flex items-center gap-2 text-sm">
-                                  <Icon aria-hidden className="size-4 shrink-0 text-ink-2" />
-                                  <span className="min-w-0 flex-1 truncate font-semibold text-ink" title={s.file.name}>
-                                    {s.file.name}
-                                  </span>
-                                  <span className="num shrink-0 text-xs text-muted">{formatBytes(s.file.size)}</span>
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => setStaged((cur) => cur.filter((x) => x.key !== s.key))}
-                                    aria-label={`Hapus ${s.file.name}`}
-                                    className="grid size-8 shrink-0 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink disabled:opacity-50"
-                                  >
-                                    <X aria-hidden className="size-4" />
-                                  </button>
-                                </div>
-                                <input
-                                  value={s.title}
-                                  onChange={(e) => setStaged((cur) => cur.map((x) => (x.key === s.key ? { ...x, title: e.target.value, error: undefined } : x)))}
-                                  maxLength={EVIDENCE_TITLE_MAX}
-                                  disabled={busy}
-                                  aria-label={`Judul evidence untuk ${s.file.name}`}
-                                  placeholder="Contoh: Foto briefing petugas di loket check-in"
-                                  className={`${FIELD} mt-2 placeholder:text-muted/60`}
-                                />
-                                {s.error && <p className="mt-1.5 text-xs font-semibold text-crit">{s.error}</p>}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-                    </div>
-                  </details>
+                  <Field label="Update status (wajib dipilih)">
+                    <select
+                      value={statusPicked}
+                      onChange={(e) => e.target.value && set("status", e.target.value as Status)}
+                      disabled={busy}
+                      className="select sm:max-w-xs"
+                    >
+                      <option value="">Pilih status…</option>
+                      <option value="Dalam proses">On Progress</option>
+                      <option value="Selesai">Closed</option>
+                    </select>
+                  </Field>
 
                   <div className="flex flex-wrap items-center gap-3">
                     <button
@@ -657,7 +795,7 @@ export function FollowupDrawer({
                       className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-deep disabled:opacity-50"
                     >
                       {busy && <LoaderCircle aria-hidden className="size-4 animate-spin" />}
-                      {phase === "uploading" ? "Mengunggah evidence…" : busy ? "Menyimpan…" : "Simpan perubahan"}
+                      {phase === "uploading" ? "Mengunggah evidence…" : busy ? "Menyimpan…" : "Submit"}
                     </button>
                     {dirty && !busy && (
                       <button onClick={() => item && setDraft(draftOf(item))} className="min-h-11 rounded-lg px-3 text-sm font-semibold text-ink-2 hover:bg-sunken">
@@ -700,21 +838,74 @@ export function FollowupDrawer({
                 </dl>
               )}
 
-              {evidence.length > 0 && (
-                <div className="mt-5 border-t border-line pt-4">
-                  <p className="text-xs font-semibold text-ink-2">Evidence tersimpan ({evidence.length})</p>
-                  <ul className="mt-2 space-y-1.5 text-sm">
-                    {evidence.map((e, i) => (
-                      <li key={`${e.url}-${i}`}>
-                        <a href={e.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-semibold text-brand hover:underline">
-                          <ExternalLink aria-hidden className="size-3.5 shrink-0" />
-                          {e.title}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+              {isCabang && (
+                isClosed(item.status) ? (
+                  <p className="mt-4 rounded-lg bg-sunken px-3 py-2 text-sm text-ink-2">Case ini sudah selesai dan tidak bisa diubah lagi.</p>
+                ) : (
+                  <div className="mt-5 space-y-4 border-t border-line pt-4">
+                    <Field label="Remarks" hint="Ditambahkan ke kolom Tindakan; isi yang sudah ada tidak berubah.">
+                      <textarea
+                        value={remark}
+                        onChange={(e) => {
+                          setMessage(null);
+                          setRemark(e.target.value);
+                        }}
+                        maxLength={CABANG_REMARK_MAX}
+                        rows={4}
+                        disabled={busy}
+                        className={`${FIELD} resize-y py-2 leading-relaxed`}
+                        placeholder="Tulis tindak lanjut yang sudah atau sedang dilakukan cabang"
+                      />
+                    </Field>
+                    {evidenceBlock}
+                    <div role="radiogroup" aria-label="Update status" className="grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          ["Dalam proses", "On Progress"],
+                          ["Selesai", "Closed"],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          role="radio"
+                          aria-checked={statusChoice === value}
+                          disabled={busy}
+                          onClick={() => {
+                            setMessage(null);
+                            setStatusChoice(value);
+                          }}
+                          className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 text-left text-sm font-semibold transition-colors ${
+                            statusChoice === value ? "border-brand bg-brand-wash text-ink" : "border-line-strong bg-card text-ink-2 hover:border-ink-2"
+                          }`}
+                        >
+                          <span className={`size-2.5 shrink-0 rounded-full ${STATUS_TONE[value].dot}`} aria-hidden />
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={saveCabang}
+                        disabled={busy || !remark.trim() || !statusChoice}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-deep disabled:opacity-50"
+                      >
+                        {busy && <LoaderCircle aria-hidden className="size-4 animate-spin" />}
+                        {phase === "uploading" ? "Mengunggah evidence…" : busy ? "Mengirim…" : "Submit"}
+                      </button>
+                      {message && (
+                        <p role="alert" className="flex items-center gap-1.5 text-sm font-semibold text-crit">
+                          <TriangleAlert aria-hidden className="size-4" />
+                          {message}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )
               )}
+
+              <EvidenceList items={evidence} />
 
               {phase === "uploading" && (
                 <div className="absolute inset-0 z-10 grid place-items-center rounded-[14px] bg-card/85 backdrop-blur-[1px]" role="status" aria-live="polite">

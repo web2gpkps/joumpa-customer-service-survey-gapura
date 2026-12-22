@@ -1,3 +1,4 @@
+import { CABANG_EXPORT_ENABLED } from "@/lib/cabang-akses";
 import { buildExportResponse } from "@/lib/export/handler";
 import { clientIp, isGuessBlocked, recordMiss } from "@/lib/guess-limit";
 import { getLink, isDead, kindOf } from "@/lib/share-store";
@@ -10,6 +11,8 @@ const deny = (status: number) =>
 
 /** Export untuk pemegang link akses cabang. Hanya sah bila kode link masih berlaku; tidak memakai sesi admin. */
 export async function GET(request: Request, { params }: { params: Promise<{ kode: string }> }) {
+  // Sementara cabang tidak boleh mengunduh data dashboard utama (lihat src/lib/cabang-akses.ts).
+  if (!CABANG_EXPORT_ENABLED) return deny(403);
   const { kode } = await params;
   const ip = clientIp(request.headers);
   if (isGuessBlocked(ip)) return deny(429);

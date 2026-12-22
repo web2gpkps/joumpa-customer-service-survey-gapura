@@ -29,6 +29,7 @@ import { MultiSelect } from "./MultiSelect";
 import { PresentationMode } from "./PresentationMode";
 import { SamplingPanel } from "./SamplingPanel";
 import { SegmentView } from "./SegmentView";
+import { CABANG_EXPORT_ENABLED } from "@/lib/cabang-akses";
 import { ExportDialog } from "./ExportDialog";
 import { ShareDialog } from "./ShareDialog";
 import { ShareLockDialog, type ShareTarget } from "./ShareLockDialog";
@@ -248,10 +249,12 @@ export function Dashboard({
               <Presentation aria-hidden className="size-4" />
               <span className="hidden sm:inline">Presentasi</span>
             </button>
-            <button onClick={() => setDialog("export")} aria-label="Export data" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line-strong bg-card px-3 text-sm font-semibold text-ink transition-colors hover:border-ink-2">
-              <Download aria-hidden className="size-4" />
-              <span className="hidden sm:inline">Export</span>
-            </button>
+            {(!isCabang || CABANG_EXPORT_ENABLED) && (
+              <button onClick={() => setDialog("export")} aria-label="Export data" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line-strong bg-card px-3 text-sm font-semibold text-ink transition-colors hover:border-ink-2">
+                <Download aria-hidden className="size-4" />
+                <span className="hidden sm:inline">Export</span>
+              </button>
+            )}
             {isCabang && akses?.branchCode && (
               <button
                 onClick={() => setPickOpen(true)}

@@ -58,6 +58,11 @@ for (const t of ["Sangat kotor", "Tidak baik", "Saya tidak puas", "kendalanya la
 for (const t of ["enggak ada kendala", "tidak pernah ada kendala", "not bad"]) {
   test("kamus", `bukan keluhan: ${t}`, () => assert.equal(classify({ ...base, improve: t }).complaint, false));
 }
+for (const field of ["improve", "suggestion"]) {
+  test("kamus", `tanpa pujian = Saran Perbaikan (${field})`, () => is({ [field]: "Jumlah kursi lounge" }, P, "Rendah"));
+}
+test("kamus", "keluhan pendek di kolom saran: Makanan dingin", () => is({ suggestion: "Makanan dingin" }, K, "Tinggi"));
+test("kamus", "tidak ada yang perlu diperbaiki = Apresiasi", () => is({ suggestion: "Tidak ada yang perlu diperbaiki" }, null, null));
 test("kamus", "saran panjang tanpa kata kunci tidak jadi Apresiasi", () =>
   assert.notEqual(classify({ ...base, suggestion: "Kalau boleh di area kedatangan diberi papan nama besar supaya keluarga kami mudah menemukan orang yang menunggu di sana nanti" }).klass, null));
 

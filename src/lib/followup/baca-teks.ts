@@ -154,7 +154,10 @@ const UNGKAPAN_BAIK: [RegExp, string][] = [
   [/\bmohon maaf\b/g, " "],
   // Keluhan yang disebut sudah ditangani dengan baik bukan keluhan baru.
   [/\b(keluhan|komplain|kendala|masalah)(nya)?( (saya|kami|penumpang|pelanggan))?( (sudah|telah|langsung|selalu|juga|bisa|dapat))*( (cepat|sigap))? (di|ter)(tanggapi|tangani|respon|respons|selesaikan|bantu|atasi|layani)( dengan)?( (sangat|cukup))? (baik|cepat|sigap|tuntas|memuaskan)\b/g, " bagus "],
-  [/\b(keluhan|komplain|kendala|masalah)(nya)?( (saya|kami))?( (sudah|telah|langsung|selalu))* (cepat|sigap) (di|ter)(tanggapi|tangani|respon|respons|selesaikan|bantu|atasi|layani)\b/g, " bagus "],
+  [/\b(keluhan|komplain|kendala|masalah)(nya)?( (saya|kami))?( (sudah|telah|langsung|segera|cepat|sigap|selalu|juga|akhirnya))+ (di|ter)(tanggapi|tangani|respon|respons|selesaikan|bantu|atasi|layani)\b/g, " bagus "],
+  [/\b(hilang|tertinggal|ketinggalan|raib)(nya)?( (saya|kami))?( (sudah|telah|berhasil|akhirnya|langsung|segera|cepat|bisa))* (ditemukan|diketemukan|dikembalikan|kembali)\b/g, " bagus "],
+  [/\b(lost|missing)( \w+){0,2}? (was|were|has been|have been)( (quickly|already|finally))? (found|returned)\b/g, " bagus "],
+  [/\b(pelayanan|layanan|petugas|staf|staff|sambutan|sikap|service|respon|respons)(nya)?( (yang|sama sekali|is|was))* (tidak|not)( (terasa|terkesan))? (dingin|cold)\b/g, " bagus "],
   [/\b(complaints?|issues?|problems?)( (was|were|is|got|has been|have been))? (handled|resolved|solved|addressed|responded to)( very)? (well|quickly|properly|promptly)\b/g, " bagus "],
   // "Tidak ada yang perlu diperbaiki" / "Nothing to improve" bukan tindak lanjut, kecuali diikuti pengecualian.
   [/\b(tidak|belum) (ada|perlu)( lagi)?( ada)?( hal| sesuatu)?( yang)?( perlu| harus)?( untuk)?( di ?)?(perbaiki|diperbaiki|tingkatkan|ditingkatkan)\b(?!.*\b(selain|kecuali)\b)/g, " bagus "],
@@ -178,7 +181,7 @@ const UNGKAPAN_KELUHAN = [
   /\b(tidak|belum) (ada )?(di)?(beritahu|beritahukan|infokan|kabari|umumkan|jelaskan)\b/,
   /\bwithout (any )?(prior )?(notice|notification|information|announcement|explanation)\b/,
   /\b(pelayanan|layanan|petugas|staf|staff|sambutan|sikap|service|respon|respons)(nya)?( (yang|sangat|agak|terasa|terkesan|sudah|is|was|very))* (dingin|cold)\b/,
-  /\b(biasa (saja|aja|banget)|nothing special|so so)\b/,
+  /\b((?<!luar )biasa (saja|aja|banget)|nothing special|so so)\b/,
   /\b(long (queue|line|wait)|too long|terlalu (dingin|ramai|padat|penuh|panjang|jauh|kecil|sedikit)|antri(an)? (panjang|menumpuk|numpuk)|desak-desakan)\b/,
 ];
 
@@ -242,6 +245,15 @@ function tidakAda(tokens: string[], i: number): boolean {
   return /\b(tidak( pernah)? ada|tanpa ada|no)( (?!tapi\b)\w+){1,3} (yang|was|were|is|are)( (saya|kami|pernah|sampai|been))*$/.test(tokens.slice(0, i).join(" "));
 }
 
+/**
+ * "tidak ada antrean panjang", "tidak pernah antri lama", "no long queue": ungkapannya disangkal.
+ * Untuk "tanpa …" boleh diselingi nama benda: "tidak ada perubahan gate tanpa pemberitahuan".
+ */
+function ungkapanDisangkal(tokens: string[], at: number, ungkapan: string): boolean {
+  if (before(tokens, at, PENYANGKAL, SELA_SARAN)) return true;
+  return /^(tanpa|without)\b/.test(ungkapan) && /\b(tidak( pernah)? ada|no)( \w+){1,3}$/.test(tokens.slice(0, at).join(" "));
+}
+
 function readClause(tokens: string[], allowTingkat: boolean): { complaint: boolean; suggestion: boolean; praise: boolean } {
   const text = tokens.join(" ");
   let complaint = false;
@@ -249,12 +261,16 @@ function readClause(tokens: string[], allowTingkat: boolean): { complaint: boole
   let praise = false;
   let negatedAt = -9;
 
+  const disangkal = new Set<number>(); // posisi kata di dalam ungkapan keluhan yang disangkal
   for (const re of UNGKAPAN_KELUHAN) {
-    const m = re.exec(text);
-    if (!m) continue;
-    const at = words(text.slice(0, m.index)).length;
-    if (tokens.slice(Math.max(0, at - 3), at).some((t) => ANDAIAN.has(fold(t)))) suggestion = true;
-    else complaint = true;
+    for (const m of text.matchAll(new RegExp(re.source, "g"))) {
+      const at = words(text.slice(0, m.index)).length;
+      if (tokens.slice(Math.max(0, at - 3), at).some((t) => ANDAIAN.has(fold(t)))) suggestion = true;
+      else if (ungkapanDisangkal(tokens, at, m[0])) {
+        praise = true;
+        words(m[0]).forEach((_, k) => disangkal.add(at + k));
+      } else complaint = true;
+    }
   }
 
   tokens.forEach((t, i) => {
@@ -262,6 +278,7 @@ function readClause(tokens: string[], allowTingkat: boolean): { complaint: boole
     if (inSet(BURUK, t)) {
       const after = tokens.slice(i + 1).join(" ").replace(/\bsama sekali\b/, "").trim();
       const negated =
+        disangkal.has(i) ||
         before(tokens, i, PENYANGKAL) ||
         tidakAda(tokens, i) ||
         /^(itu |nya )?(tidak ada|nihil|tidak)$/.test(after) ||

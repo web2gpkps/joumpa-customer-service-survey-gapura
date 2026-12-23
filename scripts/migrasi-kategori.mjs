@@ -25,9 +25,10 @@ const { getDashboardData } = await import("../src/lib/sheets.ts");
 const { buildCandidates } = await import("../src/lib/followup/candidates.ts");
 const { readTracker, writeCells, appendRows, nextId, todayWib, usesSupabase } = await import("../src/lib/followup/tracker.ts");
 const { toNewRow } = await import("../src/lib/followup/sync.ts");
-const { COLS, SCREENING_SET } = await import("../src/lib/followup/types.ts");
+const { COLS, SCREENING_INVALID, SCREENING_SET } = await import("../src/lib/followup/types.ts");
 const { MOVED_NOTE, movedTarget, planMigration, planMoves, planUndo, rowsToWrite } = await import("../src/lib/followup/migration.ts");
 
+if (SCREENING_INVALID) throw new Error("SCREENING_BEFORE bukan tanggal sah. Isi YYYY-MM-DD yang benar-benar ada.");
 if (write && !SCREENING_SET) throw new Error("Set dulu SCREENING_BEFORE=YYYY-MM-DD (tanggal kode dipasang di produksi).");
 if (!SCREENING_SET) console.log("SCREENING_BEFORE belum diset: semua jawaban di luar tracker dihitung sebagai jawaban lama.");
 

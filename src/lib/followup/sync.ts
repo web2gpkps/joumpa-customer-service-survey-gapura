@@ -167,7 +167,7 @@ export async function syncTracker(opts: { minIntervalMs: number; fresh?: boolean
         status.added += Math.min(CHUNK, rows.length - i);
       }
     }
-    if (!SCREENING_SET) status.error = "SCREENING_BEFORE belum diset: jawaban baru belum ditambahkan otomatis ke tracker.";
+    if (!SCREENING_SET) status.error = "SCREENING_BEFORE belum diisi atau bukan tanggal sah (YYYY-MM-DD): jawaban baru belum ditambahkan otomatis ke tracker.";
   } catch (err) {
     status.error = err instanceof Error ? err.message : String(err);
     console.error("Sinkronisasi tracker gagal:", err);

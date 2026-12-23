@@ -71,6 +71,10 @@ const BURUK = set(
     "curi dicuri kecurian pencurian dicopet ditipu penipuan batal dibatalkan membatalkan pembatalan tunda ditunda menunda " +
     "penundaan diundur tolak ditolak menolak penolakan telantar terlantar ditelantarkan diterlantarkan menelantarkan " +
     "cancel canceled cancellation postponed stranded ignored denied refused rejected stolen theft missing " +
+    "raib lenyap digondol maling kemalingan copet dirampas dipersulit mempersulit persulit diperlambat memperlambat " +
+    "dipingpong dioper dipaksa pungli hina menghina dihina penghinaan leceh melecehkan dilecehkan pelecehan caci dicaci " +
+    "maki memaki dimaki remeh meremehkan diremehkan marahi memarahi dimarahi ketus sinis amburadul ngaret " +
+    "insulted insulting insult harassed yelled shouted mediocre " +
     "dirty smelly slow late rude unfriendly bad poor terrible worst awful horrible disappointed disappointing " +
     "unprofessional lost damaged broken crowded confusing messy noisy uncomfortable problem problems issue issues " +
     "complaint complaints waited filthy unhelpful chaotic",
@@ -82,7 +86,7 @@ const BAIK = set(
     "dibantu lancar sesuai lengkap memadai dingin berfungsi informatif responsif tanggap maksimal optimal layak aman enak " +
     "datang dijemput dilayani direspon direspons cukup helpful good friendly clean clear comfortable satisfied happy " +
     "fast working responsive informative nice great enough polite satisfactory help helped " +
-    "cair dikembalikan diganti diterima ditanggapi",
+    "cair dikembalikan diganti diterima ditanggapi istimewa spesial berkesan special",
 );
 
 /** Kata pujian lain (tidak dibalik oleh penyangkal). */
@@ -148,6 +152,10 @@ const UNGKAPAN_BAIK: [RegExp, string][] = [
   [/\btidak (kalah|mengecewakan)\b/g, " bagus "],
   [/\bkurang lebih\b/g, " "],
   [/\bmohon maaf\b/g, " "],
+  // Keluhan yang disebut sudah ditangani dengan baik bukan keluhan baru.
+  [/\b(keluhan|komplain|kendala|masalah)(nya)?( (saya|kami|penumpang|pelanggan))?( (sudah|telah|langsung|selalu|juga|bisa|dapat))*( (cepat|sigap))? (di|ter)(tanggapi|tangani|respon|respons|selesaikan|bantu|atasi|layani)( dengan)?( (sangat|cukup))? (baik|cepat|sigap|tuntas|memuaskan)\b/g, " bagus "],
+  [/\b(keluhan|komplain|kendala|masalah)(nya)?( (saya|kami))?( (sudah|telah|langsung|selalu))* (cepat|sigap) (di|ter)(tanggapi|tangani|respon|respons|selesaikan|bantu|atasi|layani)\b/g, " bagus "],
+  [/\b(complaints?|issues?|problems?)( (was|were|is|got|has been|have been))? (handled|resolved|solved|addressed|responded to)( very)? (well|quickly|properly|promptly)\b/g, " bagus "],
   // "Tidak ada yang perlu diperbaiki" / "Nothing to improve" bukan tindak lanjut, kecuali diikuti pengecualian.
   [/\b(tidak|belum) (ada|perlu)( lagi)?( ada)?( hal| sesuatu)?( yang)?( perlu| harus)?( untuk)?( di ?)?(perbaiki|diperbaiki|tingkatkan|ditingkatkan)\b(?!.*\b(selain|kecuali)\b)/g, " bagus "],
   [/\b(nothing( else)?( (that )?needs?)?( to)?( be)? (improved?|fix(ed)?)|no (need for )?improvements?( needed| required)?)\b(?!.*\b(except|apart|other than)\b)/g, " bagus "],
@@ -164,6 +172,13 @@ const UNGKAPAN_KELUHAN = [
   /\b(ke)?tidak(nyaman|puas|ramah|jelas|sesuai|bersih|sopan|profesional|tepat)\w*/,
   /\b(makanan|makan|nasi|lauk|sup|hidangan|menu)(nya)?( (yang|sudah|agak|sangat|terasa|disajikan|datang|juga|masih))* dingin\b/,
   /\b(cold (food|meal)s?|(food|meal) (was |is |were )?(served )?cold)\b/,
+  /\b(antri|antre|antrian|antrean)(nya)?( (yang|sangat|terlalu|cukup|agak|sudah|masih|sekali))* (panjang|lama|menumpuk|numpuk|mengular|parah)\b/,
+  /\b(queue|line)s?( (is|was|were|are))?( (very|so|too))? long\b/,
+  /\btanpa (ada )?(pemberitahuan|pengumuman|informasi|info|konfirmasi|penjelasan|kejelasan|kabar)\b/,
+  /\b(tidak|belum) (ada )?(di)?(beritahu|beritahukan|infokan|kabari|umumkan|jelaskan)\b/,
+  /\bwithout (any )?(prior )?(notice|notification|information|announcement|explanation)\b/,
+  /\b(pelayanan|layanan|petugas|staf|staff|sambutan|sikap|service|respon|respons)(nya)?( (yang|sangat|agak|terasa|terkesan|sudah|is|was|very))* (dingin|cold)\b/,
+  /\b(biasa (saja|aja|banget)|nothing special|so so)\b/,
   /\b(long (queue|line|wait)|too long|terlalu (dingin|ramai|padat|penuh|panjang|jauh|kecil|sedikit)|antri(an)? (panjang|menumpuk|numpuk)|desak-desakan)\b/,
 ];
 
@@ -179,7 +194,7 @@ const TOPIK: RegExp[] = [
   /\b(invoice|tagihan|penagihan|laporan|report|administrasi|admin|sistem|system|integrasi|integrated|kontrak|sla|dokumen\w*|data|handling report|pic)\b/,
   /\b(harga|tarif|biaya|paket|diskon|price|pricing|cost|fee|murah)\b/,
   /\b(cabang|kota lain|bandara lain|perluas\w*|layanan baru|promosi|promo|iklan|marketing|jangkau\w*|coverage|diperluas|expand\w*|pendekatan|airlines?|maskapai)\b/,
-  /\b(lounge|ruang tunggu|fasilitas|makanan|minuman|kursi|toilet|wifi|ac|mobil|kendaraan|limousine|limo|car|vehicle|transport\w*|signage|parkir)\b/,
+  /\b(lounge|ruang tunggu|fasilitas|makanan|minuman|kursi|toilet|wifi|ac|mobil|kendaraan|limousine|limo|car|vehicle|transport\w*|signage|parkir|mushol+a|musala|charger|charging|colokan|stopkontak|merokok|smoking|troli|trolley|lift|eskalator|air)\b/,
 ];
 
 /* ---------- pembacaan ---------- */
@@ -222,6 +237,11 @@ function before(tokens: string[], i: number, target: Set<string>, extra?: Set<st
   return false;
 }
 
+/** "tidak ada barang yang hilang", "no bag was lost": yang disangkal adalah kejadiannya, walau diselingi nama benda. */
+function tidakAda(tokens: string[], i: number): boolean {
+  return /\b(tidak( pernah)? ada|tanpa ada|no)( (?!tapi\b)\w+){1,3} (yang|was|were|is|are)( (saya|kami|pernah|sampai|been))*$/.test(tokens.slice(0, i).join(" "));
+}
+
 function readClause(tokens: string[], allowTingkat: boolean): { complaint: boolean; suggestion: boolean; praise: boolean } {
   const text = tokens.join(" ");
   let complaint = false;
@@ -243,6 +263,7 @@ function readClause(tokens: string[], allowTingkat: boolean): { complaint: boole
       const after = tokens.slice(i + 1).join(" ").replace(/\bsama sekali\b/, "").trim();
       const negated =
         before(tokens, i, PENYANGKAL) ||
+        tidakAda(tokens, i) ||
         /^(itu |nya )?(tidak ada|nihil|tidak)$/.test(after) ||
         (i >= 2 && negatedAt === i - 2 && SAMBUNG.has(fold(tokens[i - 1])));
       if (andai || (inSet(BENDA_KENDALA, t) && before(tokens, i, BILA))) suggestion = true;
@@ -263,6 +284,18 @@ function readClause(tokens: string[], allowTingkat: boolean): { complaint: boole
   return { complaint, suggestion, praise };
 }
 
+/** "Kecepatan check in": hanya menyebut aspek mutu, tanpa pujian, berarti aspek itu yang dikeluhkan. */
+const ASPEK = /^(kecepatan|kebersihan|keramahan|kenyamanan|ketepatan|kejelasan|kesigapan)(nya)?$/;
+function aspekSaja(tokens: string[]): boolean {
+  if (!tokens.length || tokens.length > 5 || !ASPEK.test(tokens[0])) return false;
+  return !tokens.some((t) => !ASPEK.test(t) && [BAIK, PUJIAN, SARAN, PENYANGKAL].some((s) => inSet(s, t)));
+}
+
+/** Kode penerbangan, angka, atau nilai ("UA123", "GA 123", "10/10"): bukan masukan. */
+const KODE = /^\s*([a-z]{2}[ -]?\d{2,4}[a-z]?|\d+([.,]\d+)?(\s*\/\s*\d+)?)\s*[.!]*\s*$/i;
+/** Satu kata tak dikenal (mis. nama orang) bukan masukan, kecuali berimbuhan seperti kata kerja atau kata keadaan. */
+const IMBUHAN = /^(di|me|ter|ke|ber|pe)/;
+
 export type TextKind = "kosong" | "apresiasi" | "masukan";
 export interface TextAnalysis {
   kind: TextKind;
@@ -274,9 +307,10 @@ export function analyzeText(raw: string | undefined): TextAnalysis {
     .split(" ")
     .map((w) => ALIAS[w] ?? w)
     .join(" ");
-  if (KOSONG.test(whole)) return { kind: "kosong", complaint: false };
+  if (KOSONG.test(whole) || KODE.test(raw ?? "")) return { kind: "kosong", complaint: false };
 
   const parts = clauses(raw ?? "");
+  if (aspekSaja(parts.flat())) return { kind: "masukan", complaint: true };
   const allowTingkat = !/pertahankan/.test(whole);
   const read = parts.map((c) => readClause(c, allowTingkat));
   const complaint = read.some((r) => r.complaint);
@@ -292,7 +326,8 @@ export function analyzeText(raw: string | undefined): TextAnalysis {
     const text = all.join(" ");
     if (TOPIK.some((re) => re.test(text))) return { kind: "masukan", complaint: false };
     // Bila ragu (jawaban berisi tanpa pujian), di kolom mana pun dianggap perlu dilihat, bukan apresiasi.
-    if (all.some((t) => !PENGISI.has(fold(t)))) return { kind: "masukan", complaint: false };
+    const isi = all.filter((t) => !PENGISI.has(fold(t)) && !/\d/.test(t));
+    if (isi.length > 1 || (isi.length === 1 && IMBUHAN.test(isi[0]))) return { kind: "masukan", complaint: false };
   }
   return { kind: "apresiasi", complaint: false };
 }

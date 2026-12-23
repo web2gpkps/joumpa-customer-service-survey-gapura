@@ -44,11 +44,16 @@ export const classOptions = (items: { klass: string }[]): string[] => [
  * Jawaban itu tetap di tab Apresiasi dengan usulan kategori sampai disetujui pemilik.
  */
 /**
- * Tanggal aturan baru dipasang di produksi (env SCREENING_BEFORE, YYYY-MM-DD). Bila kosong atau salah format, semua
+ * Tanggal aturan baru dipasang di produksi (env SCREENING_BEFORE, YYYY-MM-DD). Bila kosong atau bukan tanggal yang benar-benar ada, semua
  * jawaban dianggap lama: sinkronisasi tidak menambah apa pun otomatis, pemindahan hanya lewat skrip migrasi (bercadangan).
  */
-export const SCREENING_SET: boolean = /^\d{4}-\d{2}-\d{2}$/.test(process.env.SCREENING_BEFORE?.trim() ?? "");
-export const RULES_SINCE: string = SCREENING_SET ? process.env.SCREENING_BEFORE!.trim() : "9999-12-31";
+const screening = process.env.SCREENING_BEFORE?.trim() ?? "";
+const screeningTime = /^\d{4}-\d{2}-\d{2}$/.test(screening) ? Date.parse(`${screening}T00:00:00Z`) : NaN;
+// Tanggal mustahil (2026-99-99, 2026-02-30) ditolak: hasil baca ulang harus sama dengan yang ditulis.
+export const SCREENING_SET: boolean = Number.isFinite(screeningTime) && new Date(screeningTime).toISOString().startsWith(screening);
+/** Diisi tetapi tidak sah: skrip migrasi harus berhenti. */
+export const SCREENING_INVALID: boolean = screening !== "" && !SCREENING_SET;
+export const RULES_SINCE: string = SCREENING_SET ? screening : "9999-12-31";
 
 /** Pembacaan sistem untuk jawaban yang tidak perlu ditindaklanjuti. Ditampilkan di tab Apresiasi, belum masuk sheet. */
 export const APPRECIATION = "Apresiasi";

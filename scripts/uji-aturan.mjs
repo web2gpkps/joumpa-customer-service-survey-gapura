@@ -134,9 +134,9 @@ for (const [name, call] of [["rpc tulis ditolak", () => rpc("tk_apply")], ["tuli
   test("pratinjau", name, () => assert.match(String(error), /Mode pratinjau/));
 }
 
-// Tanpa SCREENING_BEFORE (atau salah format) tidak ada yang dipindah otomatis.
+// Tanpa SCREENING_BEFORE (atau bukan tanggal sah) tidak ada yang dipindah otomatis.
 const { spawnSync } = await import("node:child_process");
-for (const value of ["", "23-12-2026"]) {
+for (const value of ["", "23-12-2026", "2026-99-99", "2026-02-30"]) {
   const out = spawnSync(process.execPath, ["--input-type=module", "-e", 'await import("./scripts/ts-hook.mjs"); console.log((await import("./src/lib/followup/types.ts")).RULES_SINCE)'], { env: { ...process.env, SCREENING_BEFORE: value }, encoding: "utf8" });
   test("batas", `SCREENING_BEFORE "${value}" menahan semua`, () => assert.equal(out.stdout.trim(), "9999-12-31", out.stderr));
 }

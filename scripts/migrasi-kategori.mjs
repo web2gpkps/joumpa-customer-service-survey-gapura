@@ -73,13 +73,17 @@ const mirror = async () => {
 const snap = await readTracker({ fresh: true });
 
 if (undoFile) {
-  const { clear, restore, rows, skipped } = planUndo(JSON.parse(fs.readFileSync(undoFile, "utf8")), snap.items, snap.removed);
+  const record = JSON.parse(fs.readFileSync(undoFile, "utf8"));
+  const { clear, restore, rows, skipped, already } = planUndo(record, snap.items, snap.removed);
   save("cadangan-tracker", JSON.stringify(snap.items, null, 2), "json");
   await inChunks(restore, 200, (part) => writeCells(part.map(({ item, value }) => ({ segment: item.segment, row: item.row, col: "Klasifikasi", value }))));
   await inChunks(clear, 10, (part) => writeCells(part.flatMap((i) => COLS.map((col) => ({ segment: i.segment, row: i.row, col, value: "" })))));
   await inChunks(rows, 10, (part) => writeCells(part.flatMap(restoreWrites)));
-  console.log("Case dikembalikan ke tracker:", rows.length);
-  console.log("Dikembalikan ke Apresiasi:", clear.length, "| label dipulihkan:", restore.length, "| dilewati karena sudah diubah:", skipped);
+  console.log("Case dikembalikan ke tracker:", rows.length, "dari", (record.removed ?? []).length);
+  console.log("Dikembalikan ke Apresiasi:", clear.length, "dari", record.moved.length);
+  console.log("Label dipulihkan:", restore.length, "dari", record.changed.length, "| sudah seperti semula:", already);
+  if (skipped.length) console.log(`TIDAK SEMUA dipulihkan. ${skipped.length} dilewati:`, skipped);
+  else console.log("Semua yang tercatat sudah dipulihkan.");
   await mirror();
 } else {
   const data = await getDashboardData();
@@ -127,7 +131,7 @@ if (undoFile) {
     // Daftar disimpan sebelum menulis, supaya bisa dibatalkan walau proses terputus di tengah.
     save("dipindah", JSON.stringify({
       moved: rows.map((r) => ({ segment: r.segment, id: r.id, responseId: r.responseId })),
-      changed: changes.map((p) => ({ segment: p.segment, id: p.id, old: p.old, new: p.proposed })),
+      changed: changes.map((p) => ({ segment: p.segment, id: p.id, row: p.row, responseId: p.responseId, old: p.old, new: p.proposed })),
       removed: gone,
     }, null, 2), "json");
     await inChunks(changes, 200, (part) => writeCells(part.map((p) => ({ segment: p.segment, row: p.row, col: "Klasifikasi", value: p.proposed }))));

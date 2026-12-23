@@ -16,7 +16,7 @@ export function planMigration(items: FollowupItem[], candidates: Candidate[]) {
     const c = i.responseId ? byResponse.get(`${i.segment}:${i.responseId}`) : undefined;
     const proposed: string = c ? (c.classification.klass ?? "Apresiasi") : "";
     const status = !c ? "tanpa jawaban survei" : proposed === "Apresiasi" ? "jadi Apresiasi" : proposed === i.klass ? "tetap" : "berubah";
-    return { segment: i.segment, id: i.id, row: i.row, old: i.klass, proposed, status, manual: isManual(i) };
+    return { segment: i.segment, id: i.id, row: i.row, responseId: i.responseId, old: i.klass, proposed, status, manual: isManual(i) };
   });
 }
 
@@ -118,35 +118,40 @@ export const movedTarget = (today: string, priority: Priority): string => addDay
 
 export interface MigrationRecord {
   moved: { segment: string; id: string; responseId: string }[];
-  changed: { segment: string; id: string; old: string; new: string }[];
+  changed: { segment: string; id: string; row: number; responseId: string; old: string; new: string }[];
   /** Baris yang dikeluarkan ke Apresiasi, lengkap dengan isi aslinya. */
   removed?: RemovedRecord[];
 }
 
 /** Pembatalan: hanya yang belum disentuh siapa pun sejak migrasi. */
 export function planUndo(record: MigrationRecord, items: FollowupItem[], removed: RemovedCase[] = []) {
-  const byId = new Map(items.map((i) => [`${i.segment}:${i.id}`, i]));
   const clear: FollowupItem[] = [];
   const restore: { item: FollowupItem; value: string }[] = [];
+  const rows: RemovedRecord[] = [];
+  /** Yang tidak bisa dipulihkan, beserta alasannya. */
   const skipped: string[] = [];
+  let already = 0;
+  // ID bisa ganda: tidak pernah mencari lewat ID saja, dan bila cocok lebih dari satu baris tidak ditebak.
+  const only = (list: FollowupItem[]) => (list.length === 1 ? list[0] : undefined);
   for (const m of record.moved) {
-    const i = byId.get(`${m.segment}:${m.id}`);
-    const untouched = i && i.responseId === m.responseId && i.status === "Dalam pemantauan" && i.updatedBy === "Sistem" && !i.action && !i.evidence && !i.done;
-    if (untouched) clear.push(i);
-    else skipped.push(m.id);
+    const i = only(items.filter((x) => x.segment === m.segment && x.id === m.id && x.responseId === m.responseId));
+    if (!i) skipped.push(`${m.id}: baris pindahan tidak ditemukan atau lebih dari satu`);
+    else if (i.status !== "Dalam pemantauan" || i.updatedBy !== "Sistem" || i.action || i.evidence || i.done) skipped.push(`${m.id} (baris ${i.row}): sudah dikerjakan`);
+    else clear.push(i);
   }
   for (const c of record.changed) {
-    const i = byId.get(`${c.segment}:${c.id}`);
-    if (i && i.klass === c.new) restore.push({ item: i, value: c.old });
-    else skipped.push(c.id);
+    const i = only(items.filter((x) => x.segment === c.segment && x.row === c.row && x.id === c.id && x.responseId === c.responseId));
+    if (!i) skipped.push(`${c.id} (baris ${c.row}): baris tidak ditemukan`);
+    else if (i.klass === c.new) restore.push({ item: i, value: c.old });
+    else if (i.klass === c.old) already++;
+    else skipped.push(`${c.id} (baris ${c.row}): label sudah diubah lagi`);
   }
   // Baris dikembalikan hanya bila penandanya masih ada dan jawabannya belum dijadikan case lagi.
-  const rows: RemovedRecord[] = [];
   for (const r of record.removed ?? []) {
-    const mark = removed.some((x) => x.segment === r.segment && x.row === r.row && x.id === r.id);
+    const mark = removed.some((x) => x.segment === r.segment && x.row === r.row && x.id === r.id && x.responseId === r.responseId);
     const retracked = items.some((i) => i.segment === r.segment && i.responseId === r.responseId);
     if (mark && !retracked) rows.push(r);
-    else skipped.push(r.id);
+    else skipped.push(`${r.id} (baris ${r.row}): ${retracked ? "jawabannya sudah jadi case lagi" : "penanda tidak ada di baris itu"}`);
   }
-  return { clear, restore, rows, skipped };
+  return { clear, restore, rows, skipped, already };
 }

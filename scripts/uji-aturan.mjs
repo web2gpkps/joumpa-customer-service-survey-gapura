@@ -105,10 +105,10 @@ test("pindah", "hanya yang perlu ditindaklanjuti; yang mirip case lama dicek dul
 });
 test("pindah", "tenggat dari tanggal dipindah", () => assert.equal(movedTarget("2026-12-23", "Sedang"), "2027-01-06"));
 test("pindah", "batalkan hanya yang belum disentuh", () => {
-  const item = (id, over) => ({ segment: "b2c", id, responseId: id, status: "Dalam pemantauan", updatedBy: "Sistem", action: "", evidence: "", done: "", klass: S, ...over });
-  const u = planUndo({ moved: [{ segment: "b2c", id: "a", responseId: "a" }, { segment: "b2c", id: "b", responseId: "b" }], changed: [{ segment: "b2c", id: "c", old: "Skor Rendah", new: S }] },
+  const item = (id, over) => ({ segment: "b2c", id, row: id.charCodeAt(0), responseId: id, status: "Dalam pemantauan", updatedBy: "Sistem", action: "", evidence: "", done: "", klass: S, ...over });
+  const u = planUndo({ moved: [{ segment: "b2c", id: "a", responseId: "a" }, { segment: "b2c", id: "b", responseId: "b" }], changed: [{ segment: "b2c", id: "c", row: 99, responseId: "c", old: "Skor Rendah", new: S }] },
     [item("a"), item("b", { action: "sudah dikerjakan" }), item("c")]);
-  assert.deepEqual([u.clear.map((i) => i.id), u.restore.map((r) => r.value), u.skipped], [["a"], ["Skor Rendah"], ["b"]]);
+  assert.deepEqual([u.clear.map((i) => i.id), u.restore.map((r) => r.value), u.skipped.length], [["a"], ["Skor Rendah"], 1]);
 });
 const snap = { items: [legacy], raw: { b2c: [], b2b: [] }, removed: [], schemaReady: true, nextRow: { b2c: 4, b2b: 3 }, fetchedAt: 0 };
 const shown = await applyPreview(snap, moveData, new Set());
@@ -162,8 +162,8 @@ const mark = { segment: "b2c", row: 3, id: "B2C-001", responseId: "r-B2C-001" };
 test("keluar", "batalkan butuh penanda dan belum dilacak lagi", () => {
   const record = { moved: [], changed: [], removed: remove };
   assert.equal(planUndo(record, [], [mark]).rows.length, 1);
-  assert.deepEqual(planUndo(record, [], []).skipped, ["B2C-001"]);
-  assert.deepEqual(planUndo(record, [{ segment: "b2c", id: "B2C-010", responseId: "r-B2C-001" }], [mark]).skipped, ["B2C-001"]);
+  assert.match(planUndo(record, [], []).skipped[0], /B2C-001.*penanda/);
+  assert.match(planUndo(record, [{ segment: "b2c", id: "B2C-010", responseId: "r-B2C-001" }], [mark]).skipped[0], /B2C-001.*case lagi/);
 });
 
 // Dua baris ber-ID sama (satu Apresiasi, satu Keluhan): yang Keluhan tidak ikut, yang Apresiasi ditahan.
@@ -182,6 +182,24 @@ const sheetNow = { b2c: new Map([[3, [...two[0].cells, "", ""]], [4, typed]]), b
 const viaSheet = planRemoval(two.map((c) => c.item), twoRaw, twoPlan, new Set(), sheetNow);
 test("keluar", "ketikan di Sheet ditahan", () => assert.deepEqual([viaSheet.remove.map((r) => r.id), viaSheet.keep.map((k) => k.reasons)], [["B2C-001"], [["isi Google Sheet beda dari database"]]]));
 test("keluar", "baris yang tidak ada di Sheet ditahan", () => assert.equal(planRemoval(two.map((c) => c.item), twoRaw, twoPlan, new Set(), { b2c: new Map(), b2b: new Map() }).remove.length, 0));
+
+// ID ganda: batalkan memulihkan tiap baris dengan labelnya sendiri, dan yang tidak bisa dipulihkan dilaporkan.
+const twin = (row, responseId, klass, over = {}) => ({ segment: "b2c", id: "B2C-001", row, responseId, klass, status: "Dalam pemantauan", updatedBy: "Sistem", action: "", evidence: "", done: "", ...over });
+const changed = [
+  { segment: "b2c", id: "B2C-001", row: 3, responseId: "x", old: "Skor Rendah", new: S },
+  { segment: "b2c", id: "B2C-001", row: 4, responseId: "y", old: "Keluhan", new: "Keluhan & Kendala" },
+];
+const back = planUndo({ moved: [], changed }, [twin(3, "x", S), twin(4, "y", "Keluhan & Kendala")]);
+test("batal", "ID ganda: dua label pulih ke baris masing-masing", () => assert.deepEqual([back.restore.map((r) => [r.item.row, r.value]), back.skipped], [[[3, "Skor Rendah"], [4, "Keluhan"]], []]));
+test("batal", "baris berisi jawaban lain tidak ditimpa", () => {
+  const u = planUndo({ moved: [], changed }, [twin(3, "lain", S), twin(4, "y", "Saran Perbaikan")]);
+  assert.deepEqual([u.restore.length, u.skipped.length], [0, 2]);
+});
+test("batal", "ID ganda: baris pindahan dipilih lewat ID Respons", () => {
+  const moved = [{ segment: "b2c", id: "B2C-001", responseId: "x" }];
+  assert.deepEqual(planUndo({ moved, changed: [] }, [twin(3, "x", S), twin(4, "y", S)]).clear.map((i) => i.row), [3]);
+  assert.equal(planUndo({ moved, changed: [] }, [twin(3, "x", S), twin(4, "x", S)]).clear.length, 0);
+});
 
 // Penanda dibaca kembali: barisnya tidak dipakai ulang dan nomor case tidak terulang.
 const before = { TRACKER_BACKEND: process.env.TRACKER_BACKEND, PRATINJAU_ATURAN: process.env.PRATINJAU_ATURAN };

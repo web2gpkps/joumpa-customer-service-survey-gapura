@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { FileDown, PackagePlus } from "lucide-react";
 import { createPackagesAction } from "@/app/tindak-lanjut/paket-actions";
 import { groupOpen, type PackageSummary } from "@/lib/followup/package-core";
-import { ALL_CATEGORIES, CLASSES, type FollowupItem } from "@/lib/followup/types";
+import { ALL_CATEGORIES, classOptions, type FollowupItem } from "@/lib/followup/types";
 import { formatDate } from "@/lib/format";
 import { MultiSelect } from "../MultiSelect";
 import { PackageDrawer } from "./PackageDrawer";
@@ -123,7 +123,7 @@ export function PackagesPanel({
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <MultiSelect label="Cabang" values={selStations} onChange={setSelStations} allLabel="Pilih cabang" options={stations.map((s) => ({ value: s, label: s }))} className="flex-1 basis-40 sm:max-w-52" />
           <MultiSelect label="Kategori" values={selCategories} onChange={setSelCategories} allLabel="Semua kategori" options={ALL_CATEGORIES.map((c) => ({ value: c, label: c }))} className="flex-1 basis-52 sm:max-w-72" />
-          <MultiSelect label="Klasifikasi" values={selKlasses} onChange={setSelKlasses} allLabel="Semua klasifikasi" options={CLASSES.map((c) => ({ value: c, label: c }))} className="flex-1 basis-52 sm:max-w-64" />
+          <MultiSelect label="Klasifikasi" values={selKlasses} onChange={setSelKlasses} allLabel="Semua klasifikasi" options={classOptions(open).map((c) => ({ value: c, label: c }))} className="flex-1 basis-52 sm:max-w-64" />
           <label className="block">
             <span className="eyebrow block">Survei dari</span>
             <input type="date" value={range.from} min={bounds.min} max={range.to || bounds.max} onChange={(e) => setFrom(e.target.value)} className="mt-1 min-h-10 rounded-lg border border-line-strong bg-card px-3 text-sm" />

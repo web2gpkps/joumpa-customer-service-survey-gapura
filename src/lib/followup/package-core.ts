@@ -55,7 +55,7 @@ export interface PackageSummary {
   /** Satu karakter per case: p pemantauan, r proses, s selesai, t tidak perlu, x hilang dari tracker. */
   marks: string;
   closed: number;
-  /** Case terbuka yang melewati batas tindak lanjut paket (tanggal kirim + 3/14 hari menurut prioritas). */
+  /** Case terbuka yang melewati batas tindak lanjut paket (tanggal kirim + 3/14/30 hari menurut prioritas). */
   overdue: number;
   high: number;
   lastUploadAt: string;
@@ -78,7 +78,7 @@ export const MARK_STATUS: Record<string, Status> = { p: "Dalam pemantauan", r: "
 const addDays = (iso: string, days: number): string => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const wibDate = (iso: string): string => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(iso));
 
-/** Batas tindak lanjut untuk cabang: tanggal kirim paket + 3 hari (Tinggi) atau 14 hari. Tidak menyentuh Target Selesai di sheet. */
+/** Batas tindak lanjut untuk cabang: tanggal kirim paket + 3 (Tinggi), 14 (Sedang), atau 30 hari (Rendah). Tidak menyentuh Target Selesai di sheet. */
 export function packageDue(item: Pick<FollowupItem, "priority">, createdAt: string): string {
   const days = TARGET_DAYS[item.priority as Priority] ?? TARGET_DAYS.Sedang;
   return addDays(wibDate(createdAt), days);

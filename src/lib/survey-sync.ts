@@ -11,6 +11,7 @@
  * - Pengaman: judul kosong atau tab menyusut lebih dari 10% ditolak (tidak menghapus apa pun) kecuali diminta eksplisit.
  *   Bila Sheet gagal dibaca, salinan terakhir tetap dilayani.
  */
+import { previewOn } from "./preview";
 import { createHash, randomUUID } from "node:crypto";
 import { getSheetsAccess } from "./sheets";
 import { SEGMENT_IDS, SEGMENT_META } from "./survey-config";
@@ -123,6 +124,7 @@ async function syncTick(tab: string, status: Status): Promise<{ changed: number;
  */
 export async function runSurveySync(opts: { kind?: "auto" | "hint" | "full"; force?: boolean } = {}): Promise<SurveySyncReport> {
   if (!surveyDbEnabled()) return { ran: false, skipped: "Supabase belum dikonfigurasi", changed: 0, last: 0 };
+  if (previewOn()) return { ran: false, skipped: "mode pratinjau", changed: 0, last: 0 };
   const kind = opts.kind ?? "auto";
   const tabs = surveyTabs();
   const token = randomUUID();

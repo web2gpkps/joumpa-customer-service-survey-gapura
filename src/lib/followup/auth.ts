@@ -7,6 +7,7 @@
  * Sesi manager/viewer memakai cookie sendiri yang ditandatangani dengan kunci turunan, sehingga cookie ini
  * tidak pernah sah sebagai sesi admin (dan sebaliknya).
  */
+import { PREVIEW_MESSAGE, previewOn } from "../preview";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
@@ -150,6 +151,7 @@ export async function requireRole(): Promise<Role> {
 export async function requireReplier(): Promise<"admin" | "manager" | "cabang"> {
   const role = await getRole();
   if (!canReply(role)) throw new Error("Tidak berwenang mengubah data.");
+  if (previewOn()) throw new Error(PREVIEW_MESSAGE);
   return role;
 }
 
@@ -157,5 +159,6 @@ export async function requireReplier(): Promise<"admin" | "manager" | "cabang"> 
 export async function requireEditor(): Promise<"admin" | "manager"> {
   const role = await getRole();
   if (!canEdit(role)) throw new Error("Tidak berwenang mengubah data.");
+  if (previewOn()) throw new Error(PREVIEW_MESSAGE);
   return role;
 }

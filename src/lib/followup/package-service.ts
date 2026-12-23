@@ -26,7 +26,7 @@ import { parseReplyFile } from "./package-reply";
 import { markPackageDeleted, markUploadUndone, readPackages, savePackages, saveUpload, type StoredPackage, type StoredUpload } from "./package-store";
 import { bulkRestore, bulkUpdate, readTracker, todayWib, type BulkChange } from "./tracker";
 import { appendRemark } from "./cabang";
-import { ALL_CATEGORIES, CLASSES, CLOSED_STATUSES, EVIDENCE_SEP, ID_PATTERN, STATUSES, type FollowupItem, type Status } from "./types";
+import { ALL_CATEGORIES, ALL_CLASSES, CLOSED_STATUSES, EVIDENCE_SEP, ID_PATTERN, STATUSES, type FollowupItem, type Status } from "./types";
 
 export class PackageError extends Error {}
 
@@ -92,7 +92,7 @@ export function validateCreate(input: unknown): CreateInput {
   const categories = rawCategories.filter((c) => ALL_CATEGORIES.includes(c));
   if (categories.length !== rawCategories.length) throw new PackageError("Kategori tidak dikenal.");
   const rawKlasses = list(i.klasses, 20);
-  const klasses = rawKlasses.filter((k) => (CLASSES as readonly string[]).includes(k));
+  const klasses = rawKlasses.filter((k) => ALL_CLASSES.includes(k));
   if (klasses.length !== rawKlasses.length) throw new PackageError("Klasifikasi tidak dikenal.");
   const from = String(i.from ?? "");
   const to = String(i.to ?? "");

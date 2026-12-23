@@ -4,6 +4,7 @@ import { scrubPersonal } from "./privacy";
 import type { Response, SectionDef } from "./scoring";
 import { readSurveyRows, surveyDbEnabled } from "./survey-db";
 import { OTHER_SECTION, SECTION_CATALOG, SEGMENT_IDS, SEGMENT_META, type Segment } from "./survey-config";
+import { isIssueYes, issueAnswerOf } from "./followup/issue";
 
 const AIRPORT_SHEET = "Helper_Kode_Cabang";
 const CACHE_TTL_MS = 60_000;
@@ -289,7 +290,7 @@ function parseSegment(segment: Segment, rows: string[][]): ServerSegmentData {
     const submittedAt = firstValue(row, col.submittedAt);
     const npsRaw = firstValue(row, col.nps).match(/^\s*(\d{1,2})/);
     const nps = npsRaw && Number(npsRaw[1]) <= 10 ? Number(npsRaw[1]) : null;
-    const issue = firstValue(row, col.issue);
+    const issue = issueAnswerOf(col.issue.map((i) => row[i]));
 
     responses.push({
       id: firstValue(row, col.id) || `${segment}-${responses.length + 1}`,
@@ -300,7 +301,7 @@ function parseSegment(segment: Segment, rows: string[][]): ServerSegmentData {
       channels: splitList(firstValue(row, col.channel)),
       station: parseStation(firstValue(row, col.station)),
       institution: firstValue(row, col.institution),
-      hadIssue: issue ? /^ya/i.test(issue) : null,
+      hadIssue: issue ? isIssueYes(issue) : null,
       nps,
       scores,
       comments: {

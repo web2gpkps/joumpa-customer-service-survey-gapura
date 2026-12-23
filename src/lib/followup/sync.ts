@@ -10,12 +10,13 @@
  * - Sinkronisasi hanya MENAMBAH baris baru dan menautkan ID respons. Isian manajemen (status, PIC, tindakan) tidak pernah ditimpa.
  */
 import { randomBytes } from "node:crypto";
+import { previewOn } from "../preview";
 import { clearSheetCache, getDashboardData } from "../sheets";
 import { buildCandidates, type Candidate } from "./candidates";
 import { release, setIfAbsent } from "./kv";
 import { matchLegacy, type LegacyRow, type MatchCandidate } from "./match";
 import { appendRows, ensureSchema, nextId, readTracker, writeCells, type CellWrite, type NewRow } from "./tracker";
-import { APPRECIATION, categoriesFor, type FollowupItem, type Segment } from "./types";
+import { APPRECIATION, categoriesFor, type FollowupItem, type Segment, RULES_SINCE, type Priority } from "./types";
 
 export interface SyncStatus {
   at: number;
@@ -59,7 +60,7 @@ const toPool = (c: Candidate): MatchCandidate => ({
   text: c.commentText,
 });
 
-export function toNewRow(segment: Segment, id: string, c: Candidate, override?: { klass: string; priority: "Tinggi" | "Sedang" | "Rendah"; summary: string; quote: string; category: string }): NewRow {
+export function toNewRow(segment: Segment, id: string, c: Candidate, override?: { klass: string; priority: Priority; summary: string; quote: string; category: string }): NewRow {
   const cls = c.classification;
   return {
     segment,
@@ -67,7 +68,7 @@ export function toNewRow(segment: Segment, id: string, c: Candidate, override?: 
     date: c.date,
     station: c.station,
     klass: override?.klass ?? cls.klass ?? "Saran Perbaikan",
-    priority: override?.priority ?? cls.priority ?? "Sedang",
+    priority: override?.priority ?? cls.priority ?? "Rendah",
     category: override?.category ?? c.category,
     summary: override?.summary ?? c.summary,
     quote: override?.quote ?? c.quote,
@@ -89,6 +90,7 @@ export function toNewRow(segment: Segment, id: string, c: Candidate, override?: 
 export async function syncTracker(opts: { minIntervalMs: number; fresh?: boolean }): Promise<SyncStatus> {
   const skip = (reason: string): SyncStatus => ({ at: Date.now(), ran: false, added: 0, linked: 0, flagged: 0, skipped: reason });
 
+  if (previewOn()) return skip("mode pratinjau");
   if (!(await setIfAbsent("gate", "1", opts.minIntervalMs))) return skip("baru saja disinkronkan");
   const token = randomBytes(8).toString("hex");
   if (!(await setIfAbsent("lock", token, 90_000))) return skip("sinkronisasi lain sedang berjalan");
@@ -149,7 +151,7 @@ export async function syncTracker(opts: { minIntervalMs: number; fresh?: boolean
 
       // 2. Jawaban baru yang perlu ditindaklanjuti dan belum ada di tracker.
       const fresh = candidates
-        .filter((c) => c.classification.needsFollowup && c.date && !known.has(c.responseId))
+        .filter((c) => c.classification.needsFollowup && c.date >= RULES_SINCE && !known.has(c.responseId))
         .sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
       const mk = nextId(seg, snap.items);
       toAppend[seg] = fresh.map((c) => toNewRow(seg, mk(), c));

@@ -1,0 +1,125 @@
+// Uji aturan tindak lanjut dengan data karangan. Tanpa jaringan, tanpa data asli: node scripts/uji-aturan.mjs
+import assert from "node:assert/strict";
+import "./ts-hook.mjs";
+
+process.env.TRACKER_BACKEND = "google";
+const { classify, buildSummary } = await import("../src/lib/followup/classify.ts");
+const { buildCandidates } = await import("../src/lib/followup/candidates.ts");
+const { autoTarget } = await import("../src/lib/followup/supabase-transport.ts");
+const { COL, TARGET_DAYS } = await import("../src/lib/followup/types.ts");
+const { planMigration, rowsToWrite, planMoves, planUndo, movedTarget } = await import("../src/lib/followup/migration.ts");
+const { applyPreview } = await import("../src/lib/followup/preview-view.ts");
+const { previewOn, previewAllows } = await import("../src/lib/preview.ts");
+const { rpc } = await import("../src/lib/followup/supabase-transport.ts");
+const { callGoogle } = await import("../src/lib/followup/tracker.ts");
+
+let pass = 0;
+const fails = [];
+const test = (group, name, fn) => {
+  try { fn(); pass++; } catch (e) { fails.push(`[${group}] ${name}: ${e.message.split("\n").join(" ")}`); }
+};
+
+const base = { index: 5, nps: 9, issueYes: false, improve: "", suggestion: "", lowItems: [] };
+const low = [{ no: 1, text: "x", score: 3 }];
+const is = (input, klass, priority) => {
+  const c = classify({ ...base, ...input });
+  assert.equal(c.klass, klass);
+  assert.equal(c.priority, priority);
+};
+const K = "Keluhan & Kendala", S = "Skor Rendah ≤3", P = "Saran Perbaikan";
+
+test("aturan", "Ya kendala, nilai tinggi", () => is({ issueYes: true }, K, "Tinggi"));
+test("aturan", "keluhan walau nilai tinggi", () => is({ improve: "Pelayanan sangat lambat dan saya kecewa" }, K, "Tinggi"));
+test("aturan", "keluhan menang atas skor rendah", () => is({ improve: "Saya kecewa", lowItems: low }, K, "Tinggi"));
+test("aturan", "butir 3", () => is({ lowItems: low }, S, "Sedang"));
+test("aturan", "dua butir rendah tetap Sedang", () => is({ lowItems: [...low, ...low], index: 3 }, S, "Sedang"));
+test("aturan", "rekomendasi 6", () => is({ nps: 6 }, S, "Sedang"));
+test("aturan", "skor rendah dengan saran", () => is({ lowItems: low, suggestion: "Sebaiknya tambah kursi di lounge" }, S, "Sedang"));
+test("aturan", "saran, nilai baik", () => is({ suggestion: "Sebaiknya tambah kursi di lounge" }, P, "Rendah"));
+test("aturan", "saran, rekomendasi kosong", () => is({ nps: null, suggestion: "Sebaiknya tambah kursi di lounge" }, P, "Rendah"));
+test("aturan", "index 4,2 tanpa butir rendah", () => is({ index: 4.2 }, null, null));
+test("aturan", "apresiasi", () => is({ suggestion: "-" }, null, null));
+test("aturan", "tenggat 3/14/30", () => assert.deepEqual(TARGET_DAYS, { Tinggi: 3, Sedang: 14, Rendah: 30 }));
+test("aturan", "ringkasan tidak menyebut standar bila index 4,50", () => assert.doesNotMatch(buildSummary({ ...base, index: 4.5, nps: 5, klass: S }).summary, /di bawah standar/));
+test("aturan", "ringkasan menyebut standar bila index 4,20", () => assert.match(buildSummary({ ...base, index: 4.2, nps: 5, klass: S }).summary, /di bawah standar 4,50/));
+test("aturan", "target otomatis Rendah +30", () => {
+  const row = [];
+  row[COL["Tanggal Survei"]] = 100;
+  row[COL.Prioritas] = "Rendah";
+  assert.equal(autoTarget(row), 130);
+});
+
+// Contoh bacaan teks dari spesifikasi (bergantung pada kamus baca).
+for (const t of ["Sangat kotor", "Tidak baik", "Saya tidak puas", "kendalanya lama sekali"]) {
+  test("kamus", `keluhan: ${t}`, () => assert.equal(classify({ ...base, improve: t }).complaint, true));
+}
+for (const t of ["enggak ada kendala", "tidak pernah ada kendala", "not bad"]) {
+  test("kamus", `bukan keluhan: ${t}`, () => assert.equal(classify({ ...base, improve: t }).complaint, false));
+}
+test("kamus", "saran panjang tanpa kata kunci tidak jadi Apresiasi", () =>
+  assert.notEqual(classify({ ...base, suggestion: "Kalau boleh di area kedatangan diberi papan nama besar supaya keluarga kami mudah menemukan orang yang menunggu di sana nanti" }).klass, null));
+
+// B2C (dua kolom kendala) dan B2B dari baris sheet karangan.
+const headers = ["5. Apakah Anda mengalami kendala selama menggunakan layanan?", "Apakah Anda mengalami kendala selama menggunakan layanan?"];
+const response = (id, rowIndex, over = {}) => ({ id, rowIndex, date: "2026-12-24", station: "CGK", services: [], channels: [], institution: "PT Contoh", nps: 9, scores: [5], comments: { best: "", improve: "", suggestion: "" }, ...over });
+const segment = (rows, responses) => ({ headers, rows, responses, sections: [{ title: "Reservasi", short: "Reservasi", statements: [{ no: 1, text: "Butir contoh" }] }] });
+const data = {
+  segments: {
+    b2c: segment([["", "A. Ya/Yes, pernah mengalami Kendala"], ["B. Tidak", ""], ["", ""]], [response("c1", 0), response("c2", 1), response("c3", 2, { scores: [3] })]),
+    b2b: segment([["A. Ya", ""], ["", ""]], [response("b1", 0), response("b2", 1, { comments: { best: "", improve: "", suggestion: "Sebaiknya tambah kursi di lounge" } })]),
+  },
+};
+const of = (s) => buildCandidates(data, s).map((c) => [c.classification.klass, c.classification.priority]);
+test("B2C", "A. Ya di kolom kedua, Tidak, butir 3", () => assert.deepEqual(of("b2c"), [[K, "Tinggi"], [null, null], [S, "Sedang"]]));
+test("B2B", "A. Ya dan saran", () => assert.deepEqual(of("b2b"), [[K, "Tinggi"], [P, "Rendah"]]));
+
+test("migrasi", "manual dilewati, Apresiasi tidak ditulis", () => {
+  const item = (id, responseId, klass, systemClass = klass) => ({ segment: "b2c", id, row: 3, responseId, klass, systemClass, history: "" });
+  const cands = buildCandidates(data, "b2c");
+  const plan = planMigration([item("1", "c1", "Pengalaman Kendala"), item("2", "c2", "Skor Rendah"), item("3", "c3", "Indikasi Kendala", "Skor Rendah"), item("4", "", "Skor Rendah")], cands);
+  assert.deepEqual(plan.map((p) => p.status), ["berubah", "jadi Apresiasi (putusan pemilik)", "berubah", "tanpa jawaban survei"]);
+  assert.deepEqual(rowsToWrite(plan).map((p) => p.id), ["1"]);
+});
+
+// Pindah dari Apresiasi, pembatalan, dan mode pratinjau.
+const old = (id, rowIndex, over = {}) => response(id, rowIndex, { date: "2026-12-01", ...over });
+const moveData = { segments: { b2c: segment([["", ""], ["", ""], ["", ""]], [old("m1", 0, { scores: [3] }), old("m2", 1), old("m3", 2, { scores: [2], station: "DPS" })]), b2b: segment([], []) } };
+const legacy = { segment: "b2c", id: "B2C-007", row: 3, responseId: "", klass: "Skor Rendah", systemClass: "Skor Rendah", history: "", date: "2026-12-01", station: "DPS" };
+test("pindah", "hanya yang perlu ditindaklanjuti; yang mirip case lama dicek dulu", () => {
+  const { move, check } = planMoves([legacy], buildCandidates(moveData, "b2c"));
+  assert.deepEqual([move.map((c) => c.responseId), check.map((c) => c.responseId)], [["m1"], ["m3"]]);
+});
+test("pindah", "tenggat dari tanggal dipindah", () => assert.equal(movedTarget("2026-12-23", "Sedang"), "2027-01-06"));
+test("pindah", "batalkan hanya yang belum disentuh", () => {
+  const item = (id, over) => ({ segment: "b2c", id, responseId: id, status: "Dalam pemantauan", updatedBy: "Sistem", action: "", evidence: "", done: "", klass: S, ...over });
+  const u = planUndo({ moved: [{ segment: "b2c", id: "a", responseId: "a" }, { segment: "b2c", id: "b", responseId: "b" }], changed: [{ segment: "b2c", id: "c", old: "Skor Rendah", new: S }] },
+    [item("a"), item("b", { action: "sudah dikerjakan" }), item("c")]);
+  assert.deepEqual([u.clear.map((i) => i.id), u.restore.map((r) => r.value), u.skipped], [["a"], ["Skor Rendah"], ["b"]]);
+});
+const snap = { items: [legacy], raw: { b2c: [], b2b: [] }, schemaReady: true, nextRow: { b2c: 4, b2b: 3 }, fetchedAt: 0 };
+const shown = await applyPreview(snap, moveData);
+test("pratinjau", "item pindahan muncul tanpa mengubah salinan asli", () => {
+  assert.deepEqual(shown.items.map((i) => [i.id, i.klass]), [["B2C-007", "Skor Rendah"], ["B2C-008", S]]);
+  assert.equal(snap.items.length, 1);
+});
+process.env.PRATINJAU_ATURAN = "1";
+process.env.NODE_ENV = "production";
+test("pratinjau", "mati di produksi", () => assert.equal(previewOn(), false));
+process.env.NODE_ENV = "development";
+delete process.env.VERCEL;
+test("pratinjau", "hanya permintaan baca yang lolos", () => {
+  assert.equal(previewOn(), true);
+  assert.equal(previewAllows("https://x.test/rest/v1/rpc/tk_read", "POST"), true);
+  assert.equal(previewAllows("https://x.test/rest/v1/rpc/tk_apply", "POST"), false);
+  assert.equal(previewAllows("https://x.test/rest/v1/sheet_tab", "GET"), true);
+  assert.equal(previewAllows("https://sheets.googleapis.com/v4/spreadsheets/x/values/A1", "PUT"), false);
+  assert.equal(previewAllows("https://x.test/storage/v1/object/a", "POST"), false);
+});
+for (const [name, call] of [["rpc tulis ditolak", () => rpc("tk_apply")], ["tulis Sheet ditolak", () => callGoogle("/values:batchUpdate", { method: "POST" })]]) {
+  const error = await call().then(() => null, (e) => e);
+  test("pratinjau", name, () => assert.match(String(error), /Mode pratinjau/));
+}
+
+console.log(`Lolos ${pass}, gagal ${fails.length}`);
+for (const f of fails) console.log(" -", f);
+process.exitCode = fails.length ? 1 : 0;

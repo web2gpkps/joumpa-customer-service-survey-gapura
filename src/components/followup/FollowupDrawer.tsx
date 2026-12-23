@@ -133,7 +133,7 @@ export function FollowupDrawer({
   const [draft, setDraft] = useState<Draft | null>(item ? draftOf(item) : null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const [promoteClass, setPromoteClass] = useState<string>("Saran Perbaikan");
+  const [promoteClass, setPromoteClass] = useState<string>((selection.kind === "apresiasi" && selection.item.suggested) || "Saran Perbaikan");
   const [staged, setStaged] = useState<Staged[]>([]);
   const [compressing, setCompressing] = useState(false);
   const [phase, setPhase] = useState<"idle" | "saving" | "uploading">("idle");
@@ -621,7 +621,7 @@ export function FollowupDrawer({
                 </Field>
               </div>
               <p className="mt-2 text-xs text-muted">
-                Dipakai bila sistem salah membaca. Perubahan disimpan bersama tombol Simpan perubahan di bagian bawah.
+                Dipakai bila sistem salah membaca. Perubahan disimpan dengan tombol Submit di bagian bawah.
                 {item.systemClass && item.systemClass !== draft.klass ? ` Bacaan awal sistem: ${item.systemClass}.` : ""}
               </p>
             </details>
@@ -766,7 +766,7 @@ export function FollowupDrawer({
                     />
                   </Field>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Target selesai" hint="Kosongkan untuk memakai target bawaan (3 hari Tinggi, 14 hari lainnya).">
+                    <Field label="Target selesai" hint="Kosongkan untuk memakai target bawaan (3 hari Tinggi, 14 hari Sedang, 30 hari Rendah).">
                       <input type="date" value={draft.target} onChange={(e) => set("target", e.target.value)} className={FIELD} />
                     </Field>
                     <Field label="Tanggal selesai">

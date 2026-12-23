@@ -9,7 +9,7 @@ import { createCollectiveAction } from "@/app/tindak-lanjut/paket-actions";
 import {
   ALL_CATEGORIES,
   categoriesFor,
-  CLASSES,
+  classOptions,
   PRIORITIES,
   ROLE_LABEL,
   STATUSES,
@@ -442,13 +442,12 @@ export function FollowupApp({ initial, role, station, backHref = "/" }: { initia
           </summary>
           <div className="mt-3 grid gap-5 pb-2 text-sm text-ink-2 lg:grid-cols-2">
             <div>
-              <p className="font-semibold text-ink">Perlu ditindaklanjuti bila salah satu terpenuhi</p>
-              <ul className="mt-1.5 list-disc space-y-1 pl-5">
-                <li>Index jawaban di bawah 4,50 (rata-rata semua butir dari satu responden)</li>
-                <li>Menjawab pernah mengalami kendala, atau teks berisi keluhan</li>
-                <li>Skor rekomendasi 6 atau kurang</li>
-                <li>Ada kritik atau saran di kolom &quot;perlu diperbaiki&quot; atau saran tambahan</li>
-              </ul>
+              <p className="font-semibold text-ink">Kategori (dari atas, yang pertama cocok dipakai)</p>
+              <ol className="mt-1.5 list-decimal space-y-1 pl-5">
+                <li><b>Keluhan &amp; Kendala</b>: ada keluhan di teks (nilai berapa pun), atau menjawab pernah mengalami kendala</li>
+                <li><b>Skor Rendah ≤3</b>: ada butir bernilai 3 atau kurang, atau rekomendasi 0 sampai 6, tanpa keluhan</li>
+                <li><b>Saran Perbaikan</b>: ada saran, semua butir di atas 3, rekomendasi di atas 6 atau kosong, tanpa keluhan</li>
+              </ol>
               <p className="mt-2 text-muted">Selain itu dibaca apresiasi dan masuk tab Apresiasi. Bila salah baca, buka jawabannya lalu jadikan tindak lanjut.</p>
             </div>
             <div>
@@ -456,9 +455,9 @@ export function FollowupApp({ initial, role, station, backHref = "/" }: { initia
               <dl className="mt-1.5 space-y-2">
                 {(
                   [
-                    ["Tinggi", `${TARGET_DAYS.Tinggi} hari`, "Kendala atau keluhan, skor rekomendasi 6 atau kurang, index di bawah 4,00, atau dua butir atau lebih bernilai 3 atau kurang."],
-                    ["Sedang", `${TARGET_DAYS.Sedang} hari`, "Index 4,00 sampai 4,49 tanpa tanda di atas, satu butir bernilai 3 atau kurang, atau hanya kritik dan saran."],
-                    ["Rendah", `${TARGET_DAYS.Rendah} hari`, "Tidak dipakai otomatis; Management bisa menurunkan prioritas secara manual."],
+                    ["Tinggi", `${TARGET_DAYS.Tinggi} hari`, "Keluhan & Kendala."],
+                    ["Sedang", `${TARGET_DAYS.Sedang} hari`, "Skor Rendah ≤3."],
+                    ["Rendah", `${TARGET_DAYS.Rendah} hari`, "Saran Perbaikan."],
                   ] as const
                 ).map(([p, d, text]) => (
                   <div key={p} className="flex gap-3">
@@ -506,7 +505,7 @@ export function FollowupApp({ initial, role, station, backHref = "/" }: { initia
                 />
               </div>
               <MultiSelect label="Prioritas" values={filters.priority} onChange={(v) => setF("priority", v)} allLabel="Semua prioritas" options={PRIORITIES.map((p) => ({ value: p, label: p }))} className="flex-1 basis-36 sm:max-w-44" />
-              <MultiSelect label="Klasifikasi" values={filters.klass} onChange={(v) => setF("klass", v)} allLabel="Semua klasifikasi" options={CLASSES.map((p) => ({ value: p, label: p }))} className="flex-1 basis-40 sm:max-w-56" />
+              <MultiSelect label="Klasifikasi" values={filters.klass} onChange={(v) => setF("klass", v)} allLabel="Semua klasifikasi" options={classOptions(items).map((p) => ({ value: p, label: p }))} className="flex-1 basis-40 sm:max-w-56" />
               <MultiSelect label="Kategori" values={filters.category} onChange={(v) => setF("category", v)} allLabel="Semua kategori" options={categoriesFor(segment).map((p) => ({ value: p, label: p }))} className="flex-1 basis-40 sm:max-w-60" />
               {!isCabang && <MultiSelect label="Bandara" values={filters.station} onChange={(v) => setF("station", v)} allLabel="Semua bandara" options={options.stations.map((s) => ({ value: s, label: s }))} className="flex-1 basis-36 sm:max-w-44" />}
               <div className="flex min-h-10 items-center gap-3 sm:ml-auto">
@@ -527,6 +526,11 @@ export function FollowupApp({ initial, role, station, backHref = "/" }: { initia
           )}
         </div>
 
+        {view.preview && (
+          <p role="status" className="mt-3 rounded-lg border border-crit px-3 py-2 text-sm font-semibold text-crit">
+            Mode pratinjau aturan baru. Kategori dan perpindahan dari Apresiasi hanya ditampilkan, tidak ada yang disimpan.
+          </p>
+        )}
         {view.pending > 0 && (
           <p className="mt-4 rounded-lg bg-warn-wash px-4 py-2.5 text-sm text-warn" role="status">
             {view.pending} jawaban baru sedang diproses ke tracker dan akan muncul dalam beberapa saat.
@@ -598,7 +602,7 @@ export function FollowupApp({ initial, role, station, backHref = "/" }: { initia
                 sort={sort}
                 initial={screenExport}
                 screen={screenExport}
-                classes={CLASSES}
+                classes={classOptions(view.items)}
                 categories={ALL_CATEGORIES}
                 extra={{
                   label: "Segmen",
@@ -722,7 +726,7 @@ export function FollowupApp({ initial, role, station, backHref = "/" }: { initia
         ) : (
           <section aria-label="Daftar apresiasi" className="mt-4">
             <p className="mb-2 max-w-3xl text-sm text-muted">
-              Jawaban dengan index 4,50 ke atas, tanpa keluhan dan tanpa kritik. Bila ada yang sebenarnya perlu ditindaklanjuti, klik jawabannya lalu jadikan tindak lanjut.
+              Jawaban tanpa keluhan, tanpa butir bernilai 3 atau kurang, tanpa rekomendasi 0 sampai 6, dan tanpa saran. Jawaban lama bertanda usulan kategori akan dipindah ke tracker saat migrasi data lama dijalankan. Bila ada yang perlu ditindaklanjuti, klik jawabannya lalu jadikan tindak lanjut.
             </p>
             {appreciation.length === 0 ? (
               <div className="card px-6 py-12 text-center">
@@ -735,7 +739,10 @@ export function FollowupApp({ initial, role, station, backHref = "/" }: { initia
                     <button onClick={() => setSelection({ kind: "apresiasi", item: a })} className="grid w-full grid-cols-[5.5rem_3.5rem_minmax(0,1fr)_6rem] items-center gap-x-4 px-4 py-3 text-left hover:bg-sunken">
                       <span className="text-xs text-muted">{formatDate(a.date)}</span>
                       <span className="text-sm font-semibold text-ink">{a.station}</span>
-                      <span className="truncate text-sm text-ink-2">{a.summary || "Tanpa komentar tertulis"}</span>
+                      <span className="truncate text-sm text-ink-2">
+                        {a.suggested && <b className="font-semibold text-ink">Usulan {a.suggested}: </b>}
+                        {a.summary || "Tanpa komentar tertulis"}
+                      </span>
                       <span className="num text-right text-xs text-muted">
                         {formatIdx(a.index)} · {a.nps ?? "-"}
                       </span>

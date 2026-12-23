@@ -27,10 +27,11 @@ import {
   appendRows,
   nextId,
   readTracker,
+  todayWib,
   updateItem,
   validatePatch,
 } from "@/lib/followup/tracker";
-import { CLASSES, type FollowupItem, type Segment } from "@/lib/followup/types";
+import { CLASSES, CLASS_PRIORITY, TARGET_DAYS, type FollowupClass, type FollowupItem, type Segment } from "@/lib/followup/types";
 import { clientIp } from "@/lib/guess-limit";
 import { dateOnly } from "@/lib/privacy";
 import { getDashboardData } from "@/lib/sheets";
@@ -207,10 +208,12 @@ export async function promoteResponse(segment: string, responseId: string, klass
     };
     const built = buildSummary({ ...input, klass: klass as (typeof CLASSES)[number] }, { force: true });
     const category = c.category;
-    const high = klass === "Pengalaman Kendala" || klass === "Indikasi Kendala";
+    const priority = CLASS_PRIORITY[klass as FollowupClass];
+    // Tenggat jawaban yang dipindah dari Apresiasi dihitung dari tanggal dipindah, bukan tanggal survei.
+    const target = new Date(Date.parse(`${todayWib()}T00:00:00Z`) + TARGET_DAYS[priority] * 86_400_000).toISOString().slice(0, 10);
     const id = nextId(seg, snap.items)();
     await appendRows(seg, [
-      { ...toNewRow(seg, id, c, { klass, priority: high ? "Tinggi" : "Sedang", summary: built.summary, quote: built.quote, category }), note: `Ditandai manual oleh ${await actorLabel(role)} (sistem membacanya sebagai apresiasi).` },
+      { ...toNewRow(seg, id, c, { klass, priority, summary: built.summary, quote: built.quote, category }), target, note: `Ditandai manual oleh ${await actorLabel(role)} (sistem membacanya sebagai apresiasi).` },
     ]);
     return { ok: true, id };
   } catch (err) {

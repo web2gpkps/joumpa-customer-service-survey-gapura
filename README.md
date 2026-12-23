@@ -60,8 +60,18 @@ Menu ini **selalu meminta password**, termasuk bagi yang sudah login admin di da
 
 **Aturan otomatis** (kode di `src/lib/followup/classify.ts`, ditampilkan juga di halaman)
 
-- Perlu ditindaklanjuti bila: index jawaban di bawah 4,50 (rata-rata semua butir dari satu responden), menjawab pernah mengalami kendala atau teks berisi keluhan, skor rekomendasi 6 atau kurang, atau ada kritik atau saran di kolom teks.
-- Prioritas **Tinggi** (target 3 hari): kendala atau keluhan, skor rekomendasi 6 atau kurang, index di bawah 4,00, atau dua butir atau lebih bernilai 3 atau kurang. **Sedang** (14 hari): sisanya yang perlu ditindaklanjuti, termasuk satu butir bernilai 3 atau kurang. Rumus Target Selesai di sheet sama: tanggal survei + 3 atau 14 hari.
+| Kategori (yang pertama cocok dipakai) | Pemicu | Prioritas, target |
+|---|---|---|
+| Keluhan & Kendala | keluhan di teks (nilai berapa pun) atau menjawab Ya pernah mengalami kendala | Tinggi, 3 hari |
+| Skor Rendah ≤3 | ada butir bernilai 3 atau kurang, atau rekomendasi 0-6, tanpa keluhan | Sedang, 14 hari |
+| Saran Perbaikan | ada saran, semua butir di atas 3, rekomendasi di atas 6 atau kosong, tanpa keluhan | Rendah, 30 hari |
+
+- Index di bawah 4,50 saja tidak lagi memicu tindak lanjut. Label lama tetap terbaca.
+- Jawaban bertanggal survei sebelum 23-12-2026 yang belum ada di tracker tidak dipindah otomatis: tampil di tab Apresiasi dengan usulan kategori. Perpindahannya lewat skrip migrasi, dan targetnya dihitung dari tanggal dipindah.
+- Bacaan teks: `src/lib/followup/baca-teks.ts`, salinan persis dari CSS Airline (ubah di sana dulu). Batas tanggal Apresiasi lama bisa diatur dengan env `SCREENING_BEFORE` (bawaan `2026-12-23`); samakan dengan tanggal kode dipasang di produksi.
+- Uji aturan tanpa jaringan: `node scripts/uji-aturan.mjs`. Klasifikasi satu jawaban: `echo '{"improve":"...","scores":[5,3]}' | node scripts/klasifikasi.mjs`.
+- Migrasi data lama: `node --env-file=.env.local scripts/migrasi-kategori.mjs` (pratinjau, hanya baca). `--tulis` mengubah kolom Klasifikasi dan memindahkan item Apresiasi yang perlu ditindaklanjuti, setelah membuat cadangan dan daftar ID di `.data/`; jalankan hanya sesudah kode baru terpasang di produksi, atas perintah. Membatalkan: `--batalkan .data/dipindah-<waktu>.json` (hanya item yang belum disentuh).
+- Pratinjau di komputer sendiri, tanpa menulis apa pun (PowerShell): `$env:PRATINJAU_ATURAN="1"; npm run dev`. Mati secara bawaan dan tidak aktif di produksi. Matikan dengan menutup server lalu `Remove-Item Env:PRATINJAU_ATURAN`.
 - Selain itu dibaca **apresiasi** dan tampil di tab Apresiasi (belum masuk sheet). Bila salah baca, buka jawabannya lalu **Jadikan tindak lanjut**. Klasifikasi item yang sudah ada juga bisa diubah (bacaan awal sistem tersimpan di kolom `Klasifikasi Sistem`).
 
 **Kategori isu = bagian kuesioner**, sama dengan "Index per bagian layanan" (B2C: Reservasi, Keberangkatan, Transit / Transfer, Kedatangan, Penanganan kendala, Keamanan, Kepuasan keseluruhan; B2B: Reservasi & koordinasi, Operasional & SLA, Komunikasi real-time, Irregularity & komplain, Pelaporan & administrasi, Hubungan kemitraan; ditambah Lainnya). Sistem memilihnya dari: jawaban kendala atau keluhan (bagian penanganan kendala), lalu bagian dengan butir bernilai rendah terbanyak, lalu bagian dengan rata-rata skor terendah, dan untuk teks tanpa skor rendah dari kata kunci (kode di `src/lib/followup/sections.ts`). Dapat diubah lewat menu **Ubah Status Klasifikasi** di bagian atas panel item.

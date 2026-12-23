@@ -3,8 +3,9 @@ import { appreciationSummary, buildCandidates } from "./candidates";
 import { lastSync } from "./sync";
 import type { PackageSummary } from "./package-core";
 import { listSummaries } from "./package-service";
+import { previewOn } from "../preview";
 import { readTracker } from "./tracker";
-import type { AppreciationItem, FollowupItem, Segment } from "./types";
+import { RULES_SINCE, type AppreciationItem, type FollowupItem, type Segment } from "./types";
 
 export interface FollowupView {
   items: FollowupItem[];
@@ -15,6 +16,8 @@ export interface FollowupView {
   pending: number;
   syncedAt: number | null;
   syncError: string | null;
+  /** Mode pratinjau lokal aturan baru: tampilan saja, tidak ada yang disimpan. */
+  preview: boolean;
   version: string;
   generatedAt: number;
 }
@@ -50,7 +53,7 @@ export async function loadView(opts: { forCabang?: boolean; station?: string } =
   for (const seg of ["b2c", "b2b"] as Segment[]) {
     for (const c of buildCandidates(data, seg)) {
       if (tracked.has(`${seg}:${c.responseId}`)) continue;
-      if (c.classification.needsFollowup) {
+      if (c.classification.needsFollowup && c.date >= RULES_SINCE) {
         pending++;
         continue;
       }
@@ -62,6 +65,7 @@ export async function loadView(opts: { forCabang?: boolean; station?: string } =
         summary: appreciationSummary(data, seg, c.responseId),
         nps: c.nps,
         index: c.index,
+        suggested: c.classification.klass ?? undefined,
       });
     }
   }
@@ -83,6 +87,7 @@ export async function loadView(opts: { forCabang?: boolean; station?: string } =
     pending,
     syncedAt: sync?.ran ? sync.at : null,
     syncError: sync?.error ?? null,
+    preview: previewOn(),
     version: fnv(items.map((i) => `${i.id}${i.updatedAt}${i.status}${i.pic}${i.action}${i.target}${i.done}${i.klass}${i.priority}${i.category}${i.evidence.length}`).join("|") + `|${appreciation.length}|${pending}|` + packages.map((p) => `${p.code}${p.marks}${p.lastUploadAt}`).join(",")),
     generatedAt: Date.now(),
   };

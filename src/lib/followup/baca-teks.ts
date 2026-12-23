@@ -1,0 +1,335 @@
+/**
+ * Baca teks komentar dan tentukan kategori tindak lanjut. Aturan kata saja: tanpa AI, tanpa jaringan.
+ *
+ * Berkas ini sengaja TANPA import supaya bisa disalin apa adanya (Airline dan JOUMPA harus identik) dan dijalankan
+ * langsung dengan `node --experimental-strip-types`.
+ *
+ * Urutan baca:
+ *  1. teks dipecah per klausa (tanda baca, "tapi", "namun", "but");
+ *  2. tiap klausa dirapikan (singkatan, salah ketik umum, huruf diulang);
+ *  3. keluhan = kata buruk yang tidak disangkal, atau kata baik yang disangkal ("tidak puas");
+ *  4. saran = kata permintaan yang tidak disangkal;
+ *  5. bila ragu (teks panjang atau tanpa pujian), dianggap perlu ditindaklanjuti.
+ */
+
+/* ---------- kategori ---------- */
+
+export const KATEGORI = ["Keluhan & Kendala", "Skor Rendah ≤3", "Saran Perbaikan"] as const;
+export type Kategori = (typeof KATEGORI)[number];
+export type Prioritas = "Tinggi" | "Sedang" | "Rendah";
+
+export const PRIORITAS_KATEGORI: Record<Kategori, Prioritas> = {
+  "Keluhan & Kendala": "Tinggi",
+  "Skor Rendah ≤3": "Sedang",
+  "Saran Perbaikan": "Rendah",
+};
+export const HARI_PRIORITAS: Record<Prioritas, number> = { Tinggi: 3, Sedang: 14, Rendah: 30 };
+
+/** Butir bernilai sampai angka ini dianggap skor rendah. */
+export const SKOR_RENDAH_MAKS = 3;
+/** Skor rekomendasi (0–10) sampai angka ini dianggap detraktor. */
+export const REKOMENDASI_RENDAH_MAKS = 6;
+
+/* ---------- kamus ---------- */
+
+export const normText = (s: string): string =>
+  s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/['’`]/g, "")
+    .replace(/[^a-z0-9\s/-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const words = (s: string) => s.split(" ").filter(Boolean);
+
+/** Huruf berulang dilipat supaya salah ketik ("baikk", "kotorr") tetap dikenali. */
+const fold = (t: string) => t.replace(/(.)\1+/g, "$1");
+const set = (s: string) => new Set(words(s).map(fold));
+
+/** Singkatan dan salah ketik umum. */
+const ALIAS: Record<string, string> = {
+  tdk: "tidak", tdak: "tidak", tak: "tidak", gak: "tidak", ga: "tidak", gk: "tidak", nggak: "tidak", ngga: "tidak",
+  enggak: "tidak", engga: "tidak", nggk: "tidak", ndak: "tidak", nda: "tidak", kagak: "tidak", gx: "tidak", tidk: "tidak",
+  gada: "tidak ada", gaada: "tidak ada", tdkada: "tidak ada", yg: "yang", bgt: "banget", sgt: "sangat", sngt: "sangat",
+  krg: "kurang", kurg: "kurang", kurng: "kurang", krang: "kurang", kurag: "kurang", blm: "belum", blum: "belum",
+  dgn: "dengan", sdh: "sudah", udah: "sudah", udh: "sudah", jgn: "jangan", hrs: "harus", tlg: "tolong", tlong: "tolong",
+  mhon: "mohon", kendalah: "kendala", kendla: "kendala", kndala: "kendala", kedala: "kendala", kcewa: "kecewa",
+  kecwa: "kecewa", telambat: "terlambat", trlambat: "terlambat", trlalu: "terlalu", brsih: "bersih", ramh: "ramah",
+  koto: "kotor", lemot: "lambat", lelet: "lambat", kelamaan: "terlalu lama", sya: "saya", bs: "bisa", bsa: "bisa",
+  lbh: "lebih", tmbh: "tambah", tmbah: "tambah",
+};
+
+/** Kata yang menandai hal buruk. "kurang" sengaja termasuk: "kurang ramah" adalah keluhan. */
+const BURUK = set(
+  "kurang kotor jorok bau kumuh panas gerah pengap sempit sesak lama lambat lamban telat terlambat molor delay delayed " +
+    "rusak hilang kecewa mengecewakan marah kesal kesel kasar jutek cuek judes galak sombong buruk jelek parah payah " +
+    "ribet rumit sulit susah bingung membingungkan berantakan semrawut kacau berisik bising mahal licin bocor mati macet " +
+    "error gagal kendala masalah komplain keluhan overbook overbooking overbooked tertinggal ketinggalan insiden salah " +
+    "bentak membentak dibentak abai diabaikan lalai dibanting penyok sobek basi mengecewakan menyebalkan " +
+    "dirty smelly slow late rude unfriendly bad poor terrible worst awful horrible disappointed disappointing " +
+    "unprofessional lost damaged broken crowded confusing messy noisy uncomfortable problem problems issue issues " +
+    "complaint complaints waited filthy unhelpful chaotic",
+);
+
+/** Kata yang baik; bila disangkal ("tidak puas", "belum rapi", "not good") berarti keluhan. */
+const BAIK = set(
+  "baik bagus puas memuaskan ramah nyaman bersih rapi cepat tepat jelas sigap sopan profesional professional membantu " +
+    "dibantu lancar sesuai lengkap memadai dingin berfungsi informatif responsif tanggap maksimal optimal layak aman enak " +
+    "datang dijemput dilayani direspon direspons cukup helpful good friendly clean clear comfortable satisfied happy " +
+    "fast working responsive informative nice great enough polite satisfactory",
+);
+
+/** Kata pujian lain (tidak dibalik oleh penyangkal). */
+const PUJIAN = set(
+  "mantap mantab pertahankan dipertahankan lanjutkan oke ok okay excellent perfect best thanks thank terima kasih " +
+    "impressive commendable welcome welcoming keep semangat konsisten sukses top recommended sempurna hebat smooth " +
+    "smoothly amazing wonderful appreciate appreciated unbelievably fantastic superb wow love loved friendly punctuality " +
+    "hospitality star bintang jempol keren sip joss terimakasih makasih thankyou thx terbaik luar biasa mengesankan kagum",
+);
+
+/** Kata permintaan atau usulan perbaikan. */
+const SARAN = set(
+  "tolong mohon sebaiknya perlu harus hendaknya alangkah disarankan sarankan usul usulan harap harapan diharapkan " +
+    "berharap tambah tambahan penambahan ditambah ditambahkan memperbanyak perbanyak diperbanyak tambahin tambahkan " +
+    "perbaiki diperbaiki perbaikan memperbaiki tingkatkan ditingkatkan peningkatan meningkatkan sediakan disediakan " +
+    "dipercepat percepat diperjelas dilengkapi lengkapi dibuat dibuatkan dibuka dilakukan diubah dibenahi benahi " +
+    "evaluasi kurangi jangan should could please add need needs needed improve improved improvement better suggest " +
+    "suggestion recommend consider maybe enhance enhanced faster more wish hopefully request",
+);
+const SARAN_TINGKAT = set("tingkatkan ditingkatkan peningkatan meningkatkan");
+
+const PENYANGKAL = set("tidak bukan tanpa belum no not never without nothing none didnt dont doesnt isnt wasnt werent arent");
+
+/** Kata yang boleh berada di antara penyangkal dan kata yang disangkal ("tidak pernah ada kendala"). */
+const SELA = set(
+  "ada pernah mengalami yang sama sekali ditemukan terlalu begitu terjadi merasa saya kami pun satupun satu lagi " +
+    "sangat any a an the at all have had has experience experienced there was is are were be been too that really very " +
+    "so get got feel felt it we i did",
+);
+const SELA_SARAN = set("perlu need needs harus to yang");
+
+/** Sesudah kata ini, hal buruk belum tentu terjadi ("jangan lama", "agar tidak delay"): dihitung saran. */
+const ANDAIAN = set("jangan agar supaya biar avoid hindari mengurangi kurangi reduce mencegah antisipasi minimalisir meminimalisir");
+/** "jika ada kendala": hanya untuk kata benda kendala. */
+const BILA = set("jika kalau apabila bila if");
+const BENDA_KENDALA = set("kendala masalah delay problem problems issue issues komplain keluhan");
+
+const SAMBUNG = set("atau or maupun dan and");
+
+/** Kata sambung dan pengisi: tidak membawa isi masukan. */
+const PENGISI = set(
+  "sudah sangat sekali yang dan selalu tetap untuk ini itu terus lagi semoga saja sih dengan dari di ke pada oleh kami " +
+    "saya anda kita nya sejauh saat kedepannya kedepan masih sementara dulu buat seluruh far semua ada for your you the " +
+    "and of to is are was were a an in with all so much very really my me i it this that be been has have had by at as we " +
+    "our they their banget aja kok ya deh dong nih lah kak min admin",
+);
+/** Pengisi tambahan untuk menilai teks panjang: nama layanan yang lazim muncul di kalimat pujian. */
+const UMUM = set(
+  "layanan service pelayanan petugas staf staff team tim joumpa airline maskapai penerbangan flight bandara airport " +
+    "indonesia semakin makin menjadi berjalan membantu para dikenal senang bangga bersyukur lebih tidak perjalanan " +
+    "penumpang pelanggan proses",
+);
+
+/** Jawaban kosong makna: "-", "tidak ada", "nothing", dst. */
+const KOSONG =
+  /^(|[-/ ]+|tidak|tidak ada|tidak ad|tidak perlu|tidak ada lagi|sudah tidak ada|belum|belum ada|masih belum ada( sih)?|(untuk )?(saat ini |sementara )?(ini )?(belum|tidak) ada( saran| masukan| komentar)?|nothing|nothing else|no|none|no comments?|nil|nill|nihil|n a|na|n\/a|nope)$/;
+
+/** Ungkapan pujian yang memuat kata permintaan atau penyangkal. */
+const UNGKAPAN_BAIK: [RegExp, string][] = [
+  [/\b(more|better) than (expected|enough|i expected)\b/g, " bagus "],
+  [/\b((perlu|harus|tolong|mohon|agar|supaya|semoga|wajib) )?((tetap|terus|selalu) )?(di ?)?pertahankan\w*\b/g, " bagus "],
+  [/\bkeep (it )?up( the)?( good)?( work| job)?\b/g, " bagus "],
+  [/\btidak (kalah|mengecewakan)\b/g, " bagus "],
+  [/\bkurang lebih\b/g, " "],
+  [/\bmohon maaf\b/g, " "],
+  [/\b(sudah )?tidak ada (yang )?(perlu )?(di)?(komentari|keluhkan)\b/g, " bagus "],
+];
+
+/** Keluhan yang berbentuk ungkapan. */
+const UNGKAPAN_KELUHAN = [
+  /\b(tidak|belum) (bisa|dapat)\b/,
+  /\b(cannot|cant|could not|couldnt|unable)\b/,
+  /\btidak ada (petugas|staf|staff|informasi(?! tambahan)|info(?! tambahan)|penjelasan|bantuan|pemberitahuan|kejelasan|konfirmasi|air|kursi|tempat duduk)\b/,
+  /\bno (information|staff|help|explanation|announcement|assistance|one helped)\b/,
+  /\b(no one|nobody) (helped|helps|there|informed|available)\b/,
+  /\b(ke)?tidak(nyaman|puas|ramah|jelas|sesuai|bersih|sopan|profesional|tepat)\w*/,
+  /\b(long (queue|line|wait)|too long|terlalu (dingin|ramai|padat|penuh|panjang|jauh|kecil|sedikit)|antri(an)? (panjang|menumpuk|numpuk)|desak-desakan)\b/,
+];
+
+const UNGKAPAN_SARAN = /\b(bisa lebih|akan lebih|lebih (cepat|lengkap|banyak|jelas|sering|awal)|kalau bisa|saran saya|would be)\b/;
+
+/* ---------- topik ---------- */
+
+const TOPIK: RegExp[] = [
+  /\b(petugas|staf|staff|personel|personil|penjemput\w*|jemput\w*|pickup|pick up|porter|buddy|buggy|seragam|manning|pendamping\w*|driver|sopir|shift|shif|dedicated|ramah|sopan|sikap|attitude|welcom\w+|drop zone|paging)\b/,
+  /\b(respon\w*|respons\w*|balas\w*|chat|komunikasi|update|informasi|info|notifikasi|jadwal|kecepatan|telepon|telfon|whatsapp|wa|hotline|real time|realtime|kabar|menghubungi|hubungi|sosialisasi|rincian|breakdown|steps?|communicat\w+|schedule)\b/,
+  /\b(reservasi|booking|pesan\w*|pemesanan|konfirmasi|confirm\w*|website|aplikasi|app|form|formulir|h-1|24 jam|kuota|ketersediaan|availab\w+|jms|email)\b/,
+  /\b(fast ?track|fasttrack|fastrack|imigrasi|immigration|antri\w*|antrean|queue|bea cukai|customs|x-?ray|security|screening|boarding|check-?in|counter|bagasi|baggage|gate|conveyor)\b/,
+  /\b(invoice|tagihan|penagihan|laporan|report|administrasi|admin|sistem|system|integrasi|integrated|kontrak|sla|dokumen\w*|data|handling report|pic)\b/,
+  /\b(harga|tarif|biaya|paket|diskon|price|pricing|cost|fee|murah)\b/,
+  /\b(cabang|kota lain|bandara lain|perluas\w*|layanan baru|promosi|promo|iklan|marketing|jangkau\w*|coverage|diperluas|expand\w*|pendekatan|airlines?|maskapai)\b/,
+  /\b(lounge|ruang tunggu|fasilitas|makanan|minuman|kursi|toilet|wifi|ac|mobil|kendaraan|limousine|limo|car|vehicle|transport\w*|signage|parkir)\b/,
+];
+
+/* ---------- pembacaan ---------- */
+
+/** Bentuk dasar yang mungkin: "kendalanya" → kendala, "keterlambatan" → terlambat, "kepanasan" → panas. */
+function forms(t: string): string[] {
+  const out = [t];
+  const noTail = t.replace(/(nya|ny|lah|kah|pun)$/, "");
+  if (noTail !== t && noTail.length >= 3) out.push(noTail);
+  for (const base of [...out]) {
+    for (const cut of [base.replace(/^ke(.{3,})an$/, "$1"), base.replace(/^ter(.{3,})$/, "$1"), base.replace(/^(.{3,})an$/, "$1")]) {
+      if (cut !== base) out.push(cut);
+    }
+  }
+  return out;
+}
+
+const inSet = (s: Set<string>, t: string) => forms(t).some((f) => s.has(fold(f)));
+
+function clauses(raw: string): string[][] {
+  return raw
+    .toLowerCase()
+    .split(/[.!?;,\n\r()]+|\b(?:tapi|tetapi|namun|cuma|hanya saja|but|however)\b/)
+    .map((part) => {
+      let n = words(normText(part).replace(/([a-z])\1{2,}/g, "$1"))
+        .map((w) => ALIAS[w] ?? w)
+        .join(" ");
+      for (const [re, to] of UNGKAPAN_BAIK) n = n.replace(re, to);
+      return words(n);
+    })
+    .filter((c) => c.length);
+}
+
+/** Cari salah satu penanda di depan posisi i, melompati kata sela. */
+function before(tokens: string[], i: number, target: Set<string>, extra?: Set<string>): boolean {
+  for (let j = i - 1, step = 0; j >= 0 && step < 5; j--, step++) {
+    if (inSet(target, tokens[j])) return true;
+    if (!SELA.has(fold(tokens[j])) && !extra?.has(fold(tokens[j]))) return false;
+  }
+  return false;
+}
+
+function readClause(tokens: string[], allowTingkat: boolean): { complaint: boolean; suggestion: boolean; praise: boolean } {
+  const text = tokens.join(" ");
+  let complaint = false;
+  let suggestion = UNGKAPAN_SARAN.test(text);
+  let praise = false;
+  let negatedAt = -9;
+
+  for (const re of UNGKAPAN_KELUHAN) {
+    const m = re.exec(text);
+    if (!m) continue;
+    const at = words(text.slice(0, m.index)).length;
+    if (tokens.slice(Math.max(0, at - 3), at).some((t) => ANDAIAN.has(fold(t)))) suggestion = true;
+    else complaint = true;
+  }
+
+  tokens.forEach((t, i) => {
+    const andai = tokens.slice(Math.max(0, i - 3), i).some((x) => ANDAIAN.has(fold(x)));
+    if (inSet(BURUK, t)) {
+      const after = tokens.slice(i + 1).join(" ").replace(/\bsama sekali\b/, "").trim();
+      const negated =
+        before(tokens, i, PENYANGKAL) ||
+        /^(itu |nya )?(tidak ada|nihil|tidak)$/.test(after) ||
+        (i >= 2 && negatedAt === i - 2 && SAMBUNG.has(fold(tokens[i - 1])));
+      if (andai || (inSet(BENDA_KENDALA, t) && before(tokens, i, BILA))) suggestion = true;
+      else if (negated) {
+        praise = true;
+        negatedAt = i;
+      } else complaint = true;
+    } else if (inSet(BAIK, t)) {
+      if (before(tokens, i, PENYANGKAL)) {
+        if (andai) suggestion = true;
+        else complaint = true;
+      } else praise = true;
+    } else if (inSet(PUJIAN, t)) praise = true;
+
+    if (inSet(SARAN, t) && !before(tokens, i, PENYANGKAL, SELA_SARAN) && (allowTingkat || !inSet(SARAN_TINGKAT, t))) suggestion = true;
+  });
+
+  return { complaint, suggestion, praise };
+}
+
+export type TextKind = "kosong" | "apresiasi" | "masukan";
+/** "improve" = kolom "apa yang perlu diperbaiki"; "saran" = saran tambahan. */
+export type TextField = "improve" | "saran";
+
+export interface TextAnalysis {
+  kind: TextKind;
+  complaint: boolean;
+}
+
+export function analyzeText(raw: string | undefined, field: TextField = "saran"): TextAnalysis {
+  const whole = normText(raw ?? "")
+    .split(" ")
+    .map((w) => ALIAS[w] ?? w)
+    .join(" ");
+  if (KOSONG.test(whole)) return { kind: "kosong", complaint: false };
+
+  const parts = clauses(raw ?? "");
+  const allowTingkat = !/pertahankan/.test(whole);
+  const read = parts.map((c) => readClause(c, allowTingkat));
+  const complaint = read.some((r) => r.complaint);
+  if (complaint || read.some((r) => r.suggestion)) return { kind: "masukan", complaint };
+
+  const all = parts.flat();
+  const praised = read.some((r) => r.praise);
+  // Teks panjang tanpa kata kunci tidak boleh langsung dianggap apresiasi.
+  if (all.length > 14) {
+    const isi = all.filter((t) => ![PENGISI, UMUM, BAIK, PUJIAN].some((s) => inSet(s, t)));
+    if (!praised || isi.length >= 8) return { kind: "masukan", complaint: false };
+  } else if (!praised) {
+    const text = all.join(" ");
+    if (TOPIK.some((re) => re.test(text))) return { kind: "masukan", complaint: false };
+    // Di kolom "perlu diperbaiki", jawaban berisi tanpa pujian berarti memang ada yang perlu dilihat.
+    if (field === "improve" && all.some((t) => !PENGISI.has(fold(t)))) return { kind: "masukan", complaint: false };
+  }
+  return { kind: "apresiasi", complaint: false };
+}
+
+/* ---------- kategori ---------- */
+
+export interface MasukanKategori {
+  /** Skor rekomendasi 0–10, atau null bila kosong. */
+  nps: number | null;
+  /** Menjawab "Ya, pernah mengalami kendala" (hanya formulir JOUMPA). */
+  issueYes?: boolean;
+  improve?: string;
+  suggestion?: string;
+  /** Jumlah butir bernilai 3 atau kurang. */
+  lowCount: number;
+}
+
+export interface HasilKategori {
+  /** null = Apresiasi (tidak masuk tindak lanjut). */
+  kategori: Kategori | null;
+  prioritas: Prioritas | null;
+  tenggatHari: number | null;
+  keluhan: boolean;
+  adaMasukan: boolean;
+  alasan: string[];
+}
+
+export function tentukanKategori(i: MasukanKategori): HasilKategori {
+  const a = analyzeText(i.improve, "improve");
+  const b = analyzeText(i.suggestion, "saran");
+  const keluhan = a.complaint || b.complaint;
+  const adaMasukan = a.kind === "masukan" || b.kind === "masukan";
+  const detraktor = i.nps !== null && i.nps <= REKOMENDASI_RENDAH_MAKS;
+
+  const alasan: string[] = [];
+  if (i.issueYes) alasan.push("mengalami kendala");
+  if (keluhan) alasan.push("keluhan di teks");
+  if (detraktor) alasan.push(`skor rekomendasi ${i.nps}`);
+  if (i.lowCount > 0) alasan.push(`${i.lowCount} butir ≤ ${SKOR_RENDAH_MAKS}`);
+  if (adaMasukan) alasan.push("ada kritik atau saran");
+
+  const kategori: Kategori | null =
+    i.issueYes || keluhan ? "Keluhan & Kendala" : i.lowCount > 0 || detraktor ? "Skor Rendah ≤3" : adaMasukan ? "Saran Perbaikan" : null;
+  const prioritas = kategori ? PRIORITAS_KATEGORI[kategori] : null;
+  return { kategori, prioritas, tenggatHari: prioritas ? HARI_PRIORITAS[prioritas] : null, keluhan, adaMasukan, alasan };
+}

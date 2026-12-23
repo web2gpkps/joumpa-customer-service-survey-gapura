@@ -1,5 +1,6 @@
 import type { ServerDashboardData, ServerSegmentData } from "../sheets";
 import { buildSummary, classify, formatLowItems, type Classification } from "./classify";
+import { isIssueYes, issueAnswerOf } from "./issue";
 import { pickSection, spansOf } from "./sections";
 import { FOLLOWUP_KPI, LOW_ITEM_MAX, type Segment } from "./types";
 
@@ -52,7 +53,7 @@ export interface ResponseDetail {
 const find = (headers: string[], re: RegExp) => headers.findIndex((h) => re.test(h));
 
 interface Cols {
-  issue: number;
+  issue: number[];
   name: number;
   phone: number;
   email: number;
@@ -62,7 +63,7 @@ interface Cols {
 
 function columns(headers: string[]): Cols {
   return {
-    issue: find(headers, /mengalami kendala/i),
+    issue: headers.flatMap((h, i) => (/mengalami kendala/i.test(h) ? [i] : [])),
     name: find(headers, /^\s*\d+\.\s*nama\b/i),
     phone: find(headers, /nomor hp|no\.?\s?hp/i),
     email: find(headers, /^\s*(\d+\.\s*)?(alamat )?e-?mail\b[^()]{0,30}:?\s*$/i),
@@ -71,12 +72,7 @@ function columns(headers: string[]): Cols {
   };
 }
 
-/** Jawaban "A. Ya/Yes, pernah mengalami Kendala" dihitung kendala; "Tidak …" bukan. */
-export const isIssueYes = (answer: string | undefined): boolean => {
-  const a = (answer ?? "").trim();
-  if (!a || /tidak\s+mengalami|^\s*b\.|^\s*tidak\b/i.test(a)) return false;
-  return /pernah mengalami|^\s*(a\.\s*)?ya\b/i.test(a);
-};
+export { isIssueYes };
 
 const cell = (row: string[], i: number) => (i >= 0 ? (row[i] ?? "").trim() : "");
 
@@ -101,7 +97,7 @@ export function buildCandidates(data: ServerDashboardData, segment: Segment): Ca
     const input = {
       index,
       nps: r.nps,
-      issueYes: isIssueYes(cell(row, cols.issue)),
+      issueYes: isIssueYes(issueAnswerOf(cols.issue.map((i) => cell(row, i)))),
       improve: r.comments.improve,
       suggestion: r.comments.suggestion,
       lowItems,
@@ -166,7 +162,7 @@ export function responseDetail(data: ServerDashboardData, segment: Segment, resp
     name: cell(row, cols.name),
     phone: cell(row, cols.phone),
     email: cell(row, cols.email),
-    issueAnswer: cell(row, cols.issue),
+    issueAnswer: issueAnswerOf(cols.issue.map((i) => cell(row, i))),
     best: r.comments.best,
     improve: r.comments.improve,
     suggestion: r.comments.suggestion,

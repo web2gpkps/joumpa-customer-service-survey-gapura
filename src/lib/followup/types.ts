@@ -2,12 +2,8 @@ import { OTHER_SECTION, SECTION_CATALOG, type Segment } from "../survey-config";
 
 export type { Segment };
 
-/** Standar minimum Index JOUMPA: jawaban dengan index di bawah ini perlu ditindaklanjuti. */
+/** Standar minimum Index JOUMPA. Tidak lagi memicu tindak lanjut; dipakai untuk ringkasan dan pemilihan bagian. */
 export const FOLLOWUP_KPI = 4.5;
-/** Index di bawah ini langsung berprioritas Tinggi (kategori "Belum Memenuhi" + "Puas" bawah). */
-export const HIGH_INDEX_BELOW = 4;
-/** Jumlah butir skor rendah yang membuat prioritas langsung Tinggi (satu butir saja masuk Sedang). */
-export const HIGH_LOW_ITEMS = 2;
 /** Butir bernilai sampai angka ini dianggap skor rendah. */
 export const LOW_ITEM_MAX = 3;
 /** Skor rekomendasi sampai angka ini dianggap detractor. */
@@ -21,16 +17,33 @@ export const PRIORITIES = ["Tinggi", "Sedang", "Rendah"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
 /** Batas waktu penyelesaian sejak tanggal survei; sama dengan rumus kolom Target Selesai di sheet. */
-export const TARGET_DAYS: Record<Priority, number> = { Tinggi: 3, Sedang: 14, Rendah: 14 };
+export const TARGET_DAYS: Record<Priority, number> = { Tinggi: 3, Sedang: 14, Rendah: 30 };
+/** Rumus kolom Target Selesai untuk satu baris. */
+export const targetFormula = (row: number): string =>
+  `=B${row}+IF(E${row}="Tinggi",${TARGET_DAYS.Tinggi},IF(E${row}="Rendah",${TARGET_DAYS.Rendah},${TARGET_DAYS.Sedang}))`;
 
-export const CLASSES = [
-  "Pengalaman Kendala",
-  "Indikasi Kendala",
-  "Saran + Skor Rendah",
-  "Skor Rendah",
-  "Saran Perbaikan",
-] as const;
+/** Kategori tindak lanjut, berurutan: yang pertama cocok dipakai. */
+export const CLASSES = ["Keluhan & Kendala", "Skor Rendah ≤3", "Saran Perbaikan"] as const;
 export type FollowupClass = (typeof CLASSES)[number];
+/** Prioritas otomatis hanya ditentukan kategori. */
+export const CLASS_PRIORITY: Record<FollowupClass, Priority> = {
+  "Keluhan & Kendala": "Tinggi",
+  "Skor Rendah ≤3": "Sedang",
+  "Saran Perbaikan": "Rendah",
+};
+/** Label sebelum aturan 3 kategori: tetap harus terbaca selama data lama belum dimigrasi. */
+export const LEGACY_CLASSES = ["Pengalaman Kendala", "Indikasi Kendala", "Saran + Skor Rendah", "Skor Rendah"] as const;
+export const ALL_CLASSES: readonly string[] = [...CLASSES, ...LEGACY_CLASSES];
+/** Pilihan filter: tiga kategori, ditambah label lama yang masih ada di data. */
+export const classOptions = (items: { klass: string }[]): string[] => [
+  ...CLASSES,
+  ...LEGACY_CLASSES.filter((c) => items.some((i) => i.klass === c)),
+];
+/**
+ * Jawaban bertanggal survei sebelum ini dan belum ada di tracker (dulu dibaca Apresiasi) tidak dipindah otomatis.
+ * Jawaban itu tetap di tab Apresiasi dengan usulan kategori sampai disetujui pemilik.
+ */
+export const RULES_SINCE: string = process.env.SCREENING_BEFORE?.trim() || "2026-12-23";
 
 /** Pembacaan sistem untuk jawaban yang tidak perlu ditindaklanjuti. Ditampilkan di tab Apresiasi, belum masuk sheet. */
 export const APPRECIATION = "Apresiasi";
@@ -116,6 +129,8 @@ export interface AppreciationItem {
   summary: string;
   nps: number | null;
   index: number | null;
+  /** Usulan kategori untuk jawaban lama yang menurut aturan sekarang perlu ditindaklanjuti; menunggu persetujuan. */
+  suggested?: string;
 }
 
 /** ID tracker Joumpa: B2C-007 atau B2B-012 (jumlah digit bebas). */

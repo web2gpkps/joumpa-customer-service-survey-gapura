@@ -219,6 +219,11 @@ for (const [value, since] of [["", "2026-12-23"], ["  ", "2026-12-23"], ["2027-0
   test("batas", `SCREENING_BEFORE "${value}" -> ${since}`, () => assert.equal(out.stdout.trim(), since, out.stderr));
 }
 
+// Urutan "Terbaru": tanggal survei terbaru dulu, seri menurut nomor case (angka, bukan teks), tanpa tanggal paling bawah.
+const { byNewest } = await import("../src/components/followup/shared.ts");
+const ordered = [["B2C-999", "2026-12-02"], ["B2C-005", ""], ["B2C-1000", "2026-12-02"], ["B2B-001", "2026-12-20"], ["B2C-002", "2026-12-01"]].map(([id, date], row) => ({ id, date, row }));
+test("urut", "terbaru", () => assert.deepEqual([...ordered].sort(byNewest).map((i) => i.id), ["B2B-001", "B2C-1000", "B2C-999", "B2C-002", "B2C-005"]));
+
 console.log(`Lolos ${pass}, gagal ${fails.length}`);
 for (const f of fails) console.log(" -", f);
 process.exitCode = fails.length ? 1 : 0;

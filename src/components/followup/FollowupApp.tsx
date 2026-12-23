@@ -67,7 +67,7 @@ export function FollowupApp({ initial, role, station, backHref = "/" }: { initia
   const [segment, setSegment] = useState<Segment>("b2c");
   const [mode, setMode] = useState<Mode>("perlu");
   const [filters, setFilters] = useState<Filters>(EMPTY);
-  const [sort, setSort] = useState<"urgensi" | "terbaru">("urgensi");
+  const [sort, setSort] = useState<"urgensi" | "terbaru">("terbaru");
   const [limit, setLimit] = useState(PAGE);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [pkgFocus, setPkgFocus] = useState<{ code?: string; station?: string; category?: string } | null>(null);
@@ -512,8 +512,8 @@ export function FollowupApp({ initial, role, station, backHref = "/" }: { initia
                 <label className="flex items-center gap-2 text-sm text-muted">
                   Urutkan
                   <select value={sort} onChange={(e) => setSort(e.target.value as "urgensi" | "terbaru")} className="select !min-h-10 !w-auto !py-1.5">
-                    <option value="urgensi">Paling mendesak</option>
                     <option value="terbaru">Terbaru</option>
+                    <option value="urgensi">Paling mendesak</option>
                   </select>
                 </label>
                 {hasFilters(filters) && (

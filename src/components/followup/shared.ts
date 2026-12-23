@@ -25,7 +25,7 @@ export const STATUS_TONE: Record<Status, { dot: string; text: string }> = {
   "Tidak perlu tindak lanjut": { dot: "bg-line-strong", text: "text-muted" },
 };
 
-/** Urutan default: terlambat lebih dulu, lalu prioritas, lalu target terdekat. */
+/** "Paling mendesak": terlambat lebih dulu, lalu prioritas, lalu target terdekat. */
 export function byUrgency(a: FollowupItem, b: FollowupItem, today = todayWib()): number {
   const oa = isOverdue(a, today) ? 0 : 1;
   const ob = isOverdue(b, today) ? 0 : 1;
@@ -39,7 +39,8 @@ export function byUrgency(a: FollowupItem, b: FollowupItem, today = todayWib()):
   return (a.target || "9999").localeCompare(b.target || "9999") || b.date.localeCompare(a.date);
 }
 
-export const byNewest = (a: FollowupItem, b: FollowupItem) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id);
+/** Urutan default "Terbaru": tanggal survei terbaru; seri: nomor case terbesar (dibandingkan sebagai angka), lalu baris. */
+export const byNewest = (a: FollowupItem, b: FollowupItem) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id, "id", { numeric: true }) || b.row - a.row;
 
 export const formatIdx = (n: number | null) =>
   n === null ? "-" : n.toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

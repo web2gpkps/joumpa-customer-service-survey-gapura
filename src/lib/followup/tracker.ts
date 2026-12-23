@@ -26,8 +26,10 @@ import {
   PRIORITIES,
   QUOTE_MARK,
   SEGMENT_PREFIX,
+  REMOVED_MARK,
   STATUSES,
   type FollowupItem,
+  type RemovedCase,
   type Priority,
   type Segment,
   type Status,
@@ -169,6 +171,8 @@ export function parseRow(segment: Segment, rowNumber: number, c: unknown[]): Fol
 
 export interface TrackerSnapshot {
   items: FollowupItem[];
+  /** Case yang sudah dipindah ke Apresiasi; bukan item, hanya memegang baris dan ID-nya. */
+  removed: RemovedCase[];
   /** Sel mentah per baris, dipakai untuk pemetaan baris lama. */
   raw: Record<Segment, { row: number; cells: unknown[] }[]>;
   schemaReady: boolean;
@@ -191,6 +195,7 @@ export async function readTracker(opts: { fresh?: boolean } = {}): Promise<Track
   const json = await call<{ valueRanges: { values?: unknown[][] }[] }>(`/values:batchGet?${url}`);
 
   const items: FollowupItem[] = [];
+  const removed: RemovedCase[] = [];
   const raw: TrackerSnapshot["raw"] = { b2c: [], b2b: [] };
   const nextRow = { b2c: 3, b2b: 3 };
   let schemaReady = true;
@@ -199,13 +204,19 @@ export async function readTracker(opts: { fresh?: boolean } = {}): Promise<Track
     if (str(header[COL["ID Respons"]]) !== "ID Respons" || str(header[COL["Link Evidence"]]) !== "Link Evidence") schemaReady = false;
     body.forEach((cells, i) => {
       const rowNumber = i + 3;
-      if (!str(cells[COL.ID]).trim()) return;
+      if (!str(cells[COL.ID]).trim()) {
+        const [mark, id, responseId = ""] = str(cells[COL["Catatan Sinkron"]]).split("|");
+        if (mark !== REMOVED_MARK || !id) return;
+        removed.push({ segment: seg, row: rowNumber, id, responseId });
+        nextRow[seg] = rowNumber + 1;
+        return;
+      }
       raw[seg].push({ row: rowNumber, cells });
       items.push(parseRow(seg, rowNumber, cells));
       nextRow[seg] = rowNumber + 1;
     });
   });
-  const read: TrackerSnapshot = { items, raw, schemaReady, nextRow, fetchedAt: Date.now() };
+  const read: TrackerSnapshot = { items, removed, raw, schemaReady, nextRow, fetchedAt: Date.now() };
   return (snapshot = previewOn() ? await (await import("./preview-view")).applyPreview(read) : read);
 }
 
@@ -867,7 +878,7 @@ export async function addEvidence(segment: Segment, id: string, entries: Evidenc
   return parseRow(segment, known.row, (await read()).values?.[0] ?? []);
 }
 
-export const nextId = (segment: Segment, items: FollowupItem[]): (() => string) => {
+export const nextId = (segment: Segment, items: { segment: Segment; id: string }[]): (() => string) => {
   let max = 0;
   for (const i of items) {
     if (i.segment !== segment) continue;

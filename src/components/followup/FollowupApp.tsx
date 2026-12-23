@@ -9,7 +9,7 @@ import { createCollectiveAction } from "@/app/tindak-lanjut/paket-actions";
 import {
   ALL_CATEGORIES,
   categoriesFor,
-  classOptions,
+  CLASSES,
   PRIORITIES,
   ROLE_LABEL,
   STATUSES,
@@ -505,7 +505,7 @@ export function FollowupApp({ initial, role, station, backHref = "/" }: { initia
                 />
               </div>
               <MultiSelect label="Prioritas" values={filters.priority} onChange={(v) => setF("priority", v)} allLabel="Semua prioritas" options={PRIORITIES.map((p) => ({ value: p, label: p }))} className="flex-1 basis-36 sm:max-w-44" />
-              <MultiSelect label="Klasifikasi" values={filters.klass} onChange={(v) => setF("klass", v)} allLabel="Semua klasifikasi" options={classOptions(items).map((p) => ({ value: p, label: p }))} className="flex-1 basis-40 sm:max-w-56" />
+              <MultiSelect label="Klasifikasi" values={filters.klass} onChange={(v) => setF("klass", v)} allLabel="Semua klasifikasi" options={CLASSES.map((p) => ({ value: p, label: p }))} className="flex-1 basis-40 sm:max-w-56" />
               <MultiSelect label="Kategori" values={filters.category} onChange={(v) => setF("category", v)} allLabel="Semua kategori" options={categoriesFor(segment).map((p) => ({ value: p, label: p }))} className="flex-1 basis-40 sm:max-w-60" />
               {!isCabang && <MultiSelect label="Bandara" values={filters.station} onChange={(v) => setF("station", v)} allLabel="Semua bandara" options={options.stations.map((s) => ({ value: s, label: s }))} className="flex-1 basis-36 sm:max-w-44" />}
               <div className="flex min-h-10 items-center gap-3 sm:ml-auto">
@@ -602,7 +602,7 @@ export function FollowupApp({ initial, role, station, backHref = "/" }: { initia
                 sort={sort}
                 initial={screenExport}
                 screen={screenExport}
-                classes={classOptions(view.items)}
+                classes={[...CLASSES]}
                 categories={ALL_CATEGORIES}
                 extra={{
                   label: "Segmen",

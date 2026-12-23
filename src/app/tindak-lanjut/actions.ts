@@ -211,7 +211,7 @@ export async function promoteResponse(segment: string, responseId: string, klass
     const priority = CLASS_PRIORITY[klass as FollowupClass];
     // Tenggat jawaban yang dipindah dari Apresiasi dihitung dari tanggal dipindah, bukan tanggal survei.
     const target = new Date(Date.parse(`${todayWib()}T00:00:00Z`) + TARGET_DAYS[priority] * 86_400_000).toISOString().slice(0, 10);
-    const id = nextId(seg, snap.items)();
+    const id = nextId(seg, [...snap.items, ...snap.removed])();
     await appendRows(seg, [
       { ...toNewRow(seg, id, c, { klass, priority, summary: built.summary, quote: built.quote, category }), target, note: `Ditandai manual oleh ${await actorLabel(role)} (sistem membacanya sebagai apresiasi).` },
     ]);

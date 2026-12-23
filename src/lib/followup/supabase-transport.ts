@@ -168,7 +168,7 @@ export const autoTarget = (cells: Row): number | "" => {
 };
 
 /** Target otomatis, termasuk baris Rendah lama yang dibuat saat batasnya masih 14 hari. */
-const isAutoTarget = (cells: Row): boolean => {
+export const isAutoTarget = (cells: Row): boolean => {
   const k = cells[SERIAL_AUTO_COL];
   const d = cells[COL_DATE];
   return k === autoTarget(cells) || (cells[COL_PRIORITY] === "Rendah" && typeof d === "number" && k === d + 14);

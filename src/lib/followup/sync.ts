@@ -16,7 +16,7 @@ import { buildCandidates, type Candidate } from "./candidates";
 import { release, setIfAbsent } from "./kv";
 import { matchLegacy, type LegacyRow, type MatchCandidate } from "./match";
 import { appendRows, ensureSchema, nextId, readTracker, writeCells, type CellWrite, type NewRow } from "./tracker";
-import { APPRECIATION, categoriesFor, type FollowupItem, type Segment, RULES_SINCE, SCREENING_SET, type Priority } from "./types";
+import { APPRECIATION, categoriesFor, picFor, type FollowupItem, type Segment, RULES_SINCE, SCREENING_SET, type Priority } from "./types";
 
 export interface SyncStatus {
   at: number;
@@ -33,8 +33,6 @@ export const lastSync = (): SyncStatus | null => g.__followupSync ?? null;
 
 const SEGMENTS: Segment[] = ["b2c", "b2b"];
 const CHUNK = 150;
-
-const picFor = (segment: Segment, station: string) => (segment === "b2c" ? `Cabang ${station}` : `CA & Cabang ${station}`);
 
 const toLegacy = (i: FollowupItem): LegacyRow => ({
   id: i.id,
@@ -111,7 +109,8 @@ export async function syncTracker(opts: { minIntervalMs: number; fresh?: boolean
     for (const seg of SEGMENTS) {
       const candidates = buildCandidates(data, seg);
       const byId = new Map(candidates.map((c) => [c.responseId, c]));
-      const known = new Set(snap.items.filter((i) => i.segment === seg && i.responseId).map((i) => i.responseId));
+      // Termasuk case yang dipindah ke Apresiasi: jawabannya tidak ditambahkan atau ditautkan lagi.
+      const known = new Set([...snap.items, ...snap.removed].filter((i) => i.segment === seg && i.responseId).map((i) => i.responseId));
       const linked = new Map<string, string>(); // ID item lama → ID respons yang baru ditautkan
 
       // 1. Baris lama yang belum punya ID Respons: petakan ke jawaban survei aslinya.
@@ -153,7 +152,7 @@ export async function syncTracker(opts: { minIntervalMs: number; fresh?: boolean
       const fresh = candidates
         .filter((c) => c.classification.needsFollowup && c.date >= RULES_SINCE && !known.has(c.responseId))
         .sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
-      const mk = nextId(seg, snap.items);
+      const mk = nextId(seg, [...snap.items, ...snap.removed]);
       toAppend[seg] = fresh.map((c) => toNewRow(seg, mk(), c));
     }
 
@@ -167,7 +166,7 @@ export async function syncTracker(opts: { minIntervalMs: number; fresh?: boolean
         status.added += Math.min(CHUNK, rows.length - i);
       }
     }
-    if (!SCREENING_SET) status.error = "SCREENING_BEFORE belum diisi atau bukan tanggal sah (YYYY-MM-DD): jawaban baru belum ditambahkan otomatis ke tracker.";
+    if (!SCREENING_SET) status.error = "SCREENING_BEFORE bukan tanggal sah (YYYY-MM-DD): jawaban baru belum ditambahkan otomatis ke tracker.";
   } catch (err) {
     status.error = err instanceof Error ? err.message : String(err);
     console.error("Sinkronisasi tracker gagal:", err);

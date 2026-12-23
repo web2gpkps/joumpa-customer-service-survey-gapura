@@ -7,13 +7,13 @@ process.env.SCREENING_BEFORE = "2026-12-23";
 const { classify, buildSummary } = await import("../src/lib/followup/classify.ts");
 const { buildCandidates } = await import("../src/lib/followup/candidates.ts");
 const { autoTarget } = await import("../src/lib/followup/supabase-transport.ts");
-const { COL, TARGET_DAYS } = await import("../src/lib/followup/types.ts");
-const { planMigration, rowsToWrite, planMoves, planUndo, movedTarget } = await import("../src/lib/followup/migration.ts");
+const { COL, COLS, REMOVED_MARK, TARGET_DAYS } = await import("../src/lib/followup/types.ts");
+const { planMigration, rowsToWrite, planMoves, planUndo, movedTarget, planRemoval, removalWrites, restoreWrites } = await import("../src/lib/followup/migration.ts");
 const { applyPreview } = await import("../src/lib/followup/preview-view.ts");
 const { previewOn, previewAllows } = await import("../src/lib/preview.ts");
 const { uploadToDrive } = await import("../src/lib/followup/evidence.ts");
-const { rpc } = await import("../src/lib/followup/supabase-transport.ts");
-const { callGoogle } = await import("../src/lib/followup/tracker.ts");
+const { rpc, __setSupabaseRpc } = await import("../src/lib/followup/supabase-transport.ts");
+const { callGoogle, readTracker, nextId } = await import("../src/lib/followup/tracker.ts");
 
 let pass = 0;
 const fails = [];
@@ -88,7 +88,7 @@ test("migrasi", "semua dinilai ulang termasuk manual, Apresiasi tidak ditulis", 
   const item = (id, responseId, klass, systemClass = klass) => ({ segment: "b2c", id, row: 3, responseId, klass, systemClass, history: "" });
   const cands = buildCandidates(data, "b2c");
   const plan = planMigration([item("1", "c1", "Pengalaman Kendala"), item("2", "c2", "Skor Rendah"), item("3", "c3", "Indikasi Kendala", "Skor Rendah"), item("4", "", "Skor Rendah")], cands);
-  assert.deepEqual(plan.map((p) => p.status), ["berubah", "jadi Apresiasi (putusan pemilik)", "berubah", "tanpa jawaban survei"]);
+  assert.deepEqual(plan.map((p) => p.status), ["berubah", "jadi Apresiasi", "berubah", "tanpa jawaban survei"]);
   assert.deepEqual(rowsToWrite(plan).map((p) => p.id), ["1", "3"]);
   assert.deepEqual(rowsToWrite(plan, true).map((p) => p.id), ["1"]);
   assert.deepEqual(plan.map((p) => p.manual), [false, false, true, false]);
@@ -110,8 +110,8 @@ test("pindah", "batalkan hanya yang belum disentuh", () => {
     [item("a"), item("b", { action: "sudah dikerjakan" }), item("c")]);
   assert.deepEqual([u.clear.map((i) => i.id), u.restore.map((r) => r.value), u.skipped], [["a"], ["Skor Rendah"], ["b"]]);
 });
-const snap = { items: [legacy], raw: { b2c: [], b2b: [] }, schemaReady: true, nextRow: { b2c: 4, b2b: 3 }, fetchedAt: 0 };
-const shown = await applyPreview(snap, moveData);
+const snap = { items: [legacy], raw: { b2c: [], b2b: [] }, removed: [], schemaReady: true, nextRow: { b2c: 4, b2b: 3 }, fetchedAt: 0 };
+const shown = await applyPreview(snap, moveData, new Set());
 test("pratinjau", "item pindahan muncul tanpa mengubah salinan asli", () => {
   assert.deepEqual(shown.items.map((i) => [i.id, i.klass]), [["B2C-007", "Skor Rendah"], ["B2C-008", S]]);
   assert.equal(snap.items.length, 1);
@@ -134,11 +134,54 @@ for (const [name, call] of [["rpc tulis ditolak", () => rpc("tk_apply")], ["tuli
   test("pratinjau", name, () => assert.match(String(error), /Mode pratinjau/));
 }
 
-// Tanpa SCREENING_BEFORE (atau bukan tanggal sah) tidak ada yang dipindah otomatis.
+// Case Apresiasi lama: hanya yang belum dikerjakan yang dikeluarkan dari tracker.
+const plain = (row, id, extra = {}, over = {}) => {
+  const cells = new Array(COLS.length).fill("");
+  const all = { ID: id, Status: "Dalam pemantauan", PIC: "Cabang CGK", "Diubah Oleh": "Sistem", "Pelanggan Dihubungi": false, "Target Selesai": "", ...extra };
+  for (const [k, v] of Object.entries(all)) cells[COL[k]] = v;
+  return { item: { segment: "b2c", id, row, responseId: `r-${id}`, station: "CGK", klass: "Skor Rendah", systemClass: "Skor Rendah", history: extra["Riwayat Perubahan"] ?? "", ...over }, cells };
+};
+const cases = [
+  plain(3, "B2C-001"),
+  plain(4, "B2C-002", { Status: "Selesai" }),
+  plain(5, "B2C-003", { "Tindakan Follow Up": "sudah dihubungi" }),
+  plain(6, "B2C-004", { "Link Evidence": "Foto | x" }),
+  plain(7, "B2C-005", { "Riwayat Perubahan": "a" }),
+  plain(8, "B2C-006", {}, { klass: "Saran + Skor Rendah" }),
+  plain(9, "B2C-007", { PIC: "Orang lain" }),
+  plain(10, "B2C-008", { "Target Selesai": 46000 }),
+  plain(11, "B2C-009"), // masuk paket
+];
+const plan = cases.map(({ item }) => ({ segment: "b2c", id: item.id, status: "jadi Apresiasi" }));
+const raw = { b2c: cases.map((c) => ({ row: c.item.row, cells: c.cells })), b2b: [] };
+const { remove, keep } = planRemoval(cases.map((c) => c.item), raw, plan, new Set(["B2C-009"]));
+test("keluar", "hanya yang belum disentuh", () => assert.deepEqual([remove.map((r) => r.id), keep.length], [["B2C-001"], 8]));
+test("keluar", "baris tinggal penanda", () => assert.deepEqual(removalWrites(remove[0]).filter((w) => w.value !== "").map((w) => [w.col, w.value]), [["Catatan Sinkron", `${REMOVED_MARK}|B2C-001|r-B2C-001`]]));
+test("keluar", "batalkan menulis isi semula", () => assert.deepEqual(restoreWrites(remove[0]).map((w) => w.value), remove[0].cells));
+const mark = { segment: "b2c", row: 3, id: "B2C-001", responseId: "r-B2C-001" };
+test("keluar", "batalkan butuh penanda dan belum dilacak lagi", () => {
+  const record = { moved: [], changed: [], removed: remove };
+  assert.equal(planUndo(record, [], [mark]).rows.length, 1);
+  assert.deepEqual(planUndo(record, [], []).skipped, ["B2C-001"]);
+  assert.deepEqual(planUndo(record, [{ segment: "b2c", id: "B2C-010", responseId: "r-B2C-001" }], [mark]).skipped, ["B2C-001"]);
+});
+
+// Penanda dibaca kembali: barisnya tidak dipakai ulang dan nomor case tidak terulang.
+const before = { TRACKER_BACKEND: process.env.TRACKER_BACKEND, PRATINJAU_ATURAN: process.env.PRATINJAU_ATURAN };
+Object.assign(process.env, { TRACKER_BACKEND: "", PRATINJAU_ATURAN: "", SUPABASE_URL: "http://uji.invalid", SUPABASE_SECRET_KEY: "dummy" });
+const marked = COLS.map((c) => (c === "Catatan Sinkron" ? `${REMOVED_MARK}|B2C-001|r-B2C-001` : ""));
+__setSupabaseRpc(async (name, args) => (name === "__tabs" ? ["B2C", "B2B"] : { rev: 1, rows: args.p_tab === "B2C" ? [[2, [...COLS]], [3, marked]] : [[2, [...COLS]]] }));
+const read = await readTracker({ fresh: true });
+__setSupabaseRpc(null);
+Object.assign(process.env, before);
+test("keluar", "penanda bukan case", () => assert.deepEqual([read.items.length, read.removed, read.nextRow.b2c], [0, [mark], 4]));
+test("keluar", "nomor case tidak dipakai ulang", () => assert.equal(nextId("b2c", [...read.items, ...read.removed])(), "B2C-002"));
+
+// Kosong memakai tanggal deploy, env terisi menang, tanggal tidak sah menahan semua.
 const { spawnSync } = await import("node:child_process");
-for (const value of ["", "23-12-2026", "2026-99-99", "2026-02-30"]) {
+for (const [value, since] of [["", "2026-12-23"], ["  ", "2026-12-23"], ["2027-01-05", "2027-01-05"], ["23-12-2026", "9999-12-31"], ["2026-99-99", "9999-12-31"], ["2026-02-30", "9999-12-31"]]) {
   const out = spawnSync(process.execPath, ["--input-type=module", "-e", 'await import("./scripts/ts-hook.mjs"); console.log((await import("./src/lib/followup/types.ts")).RULES_SINCE)'], { env: { ...process.env, SCREENING_BEFORE: value }, encoding: "utf8" });
-  test("batas", `SCREENING_BEFORE "${value}" menahan semua`, () => assert.equal(out.stdout.trim(), "9999-12-31", out.stderr));
+  test("batas", `SCREENING_BEFORE "${value}" -> ${since}`, () => assert.equal(out.stdout.trim(), since, out.stderr));
 }
 
 console.log(`Lolos ${pass}, gagal ${fails.length}`);

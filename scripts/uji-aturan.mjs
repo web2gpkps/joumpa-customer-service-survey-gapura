@@ -152,7 +152,7 @@ const cases = [
   plain(10, "B2C-008", { "Target Selesai": 46000 }),
   plain(11, "B2C-009"), // masuk paket
 ];
-const plan = cases.map(({ item }) => ({ segment: "b2c", id: item.id, status: "jadi Apresiasi" }));
+const plan = cases.map(({ item }) => ({ segment: "b2c", id: item.id, row: item.row, status: "jadi Apresiasi" }));
 const raw = { b2c: cases.map((c) => ({ row: c.item.row, cells: c.cells })), b2b: [] };
 const { remove, keep } = planRemoval(cases.map((c) => c.item), raw, plan, new Set(["B2C-009"]));
 test("keluar", "hanya yang belum disentuh", () => assert.deepEqual([remove.map((r) => r.id), keep.length], [["B2C-001"], 8]));
@@ -165,6 +165,23 @@ test("keluar", "batalkan butuh penanda dan belum dilacak lagi", () => {
   assert.deepEqual(planUndo(record, [], []).skipped, ["B2C-001"]);
   assert.deepEqual(planUndo(record, [{ segment: "b2c", id: "B2C-010", responseId: "r-B2C-001" }], [mark]).skipped, ["B2C-001"]);
 });
+
+// Dua baris ber-ID sama (satu Apresiasi, satu Keluhan): yang Keluhan tidak ikut, yang Apresiasi ditahan.
+const twins = [plain(3, "B2C-001"), plain(4, "B2C-001", {}, { responseId: "r-lain" }), plain(5, "B2C-002")];
+const twinPlan = twins.map(({ item }) => ({ segment: "b2c", id: item.id, row: item.row, status: item.row === 4 ? "berubah" : "jadi Apresiasi" }));
+const twinRaw = { b2c: twins.map((c) => ({ row: c.item.row, cells: c.cells })), b2b: [] };
+const dup = planRemoval(twins.map((c) => c.item), twinRaw, twinPlan, new Set());
+test("keluar", "ID ganda ditahan, baris lain tidak terbawa", () => assert.deepEqual([dup.remove.map((r) => r.row), dup.keep.map((k) => k.reasons)], [[5], [["ID ganda"]]]));
+
+// Isian yang diketik langsung di Google Sheet menahan barisnya; kosong di ujung baris bukan perbedaan.
+const two = [plain(3, "B2C-001"), plain(4, "B2C-002")];
+const twoPlan = two.map(({ item }) => ({ segment: "b2c", id: item.id, row: item.row, status: "jadi Apresiasi" }));
+const twoRaw = { b2c: two.map((c) => ({ row: c.item.row, cells: c.cells })), b2b: [] };
+const typed = two[1].cells.map((v, k) => (k === COL["Tindakan Follow Up"] ? "diketik di Sheet" : v));
+const sheetNow = { b2c: new Map([[3, [...two[0].cells, "", ""]], [4, typed]]), b2b: new Map() };
+const viaSheet = planRemoval(two.map((c) => c.item), twoRaw, twoPlan, new Set(), sheetNow);
+test("keluar", "ketikan di Sheet ditahan", () => assert.deepEqual([viaSheet.remove.map((r) => r.id), viaSheet.keep.map((k) => k.reasons)], [["B2C-001"], [["isi Google Sheet beda dari database"]]]));
+test("keluar", "baris yang tidak ada di Sheet ditahan", () => assert.equal(planRemoval(two.map((c) => c.item), twoRaw, twoPlan, new Set(), { b2c: new Map(), b2b: new Map() }).remove.length, 0));
 
 // Penanda dibaca kembali: barisnya tidak dipakai ulang dan nomor case tidak terulang.
 const before = { TRACKER_BACKEND: process.env.TRACKER_BACKEND, PRATINJAU_ATURAN: process.env.PRATINJAU_ATURAN };

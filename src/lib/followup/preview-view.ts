@@ -12,16 +12,15 @@ export async function applyPreview(snap: TrackerSnapshot, source?: ServerDashboa
   const candidates = (["b2c", "b2b"] as Segment[]).flatMap((s) => buildCandidates(data, s));
   const packaged = packagedIds ?? new Set((await (await import("./package-store")).readPackages({ fresh: true })).packages.flatMap((p) => p.ids));
   const plan = planMigration(snap.items, candidates);
-  const changes = new Map(rowsToWrite(plan).map((p) => [`${p.segment}:${p.id}`, p.proposed]));
+  const changes = new Map(rowsToWrite(plan).map((p) => [`${p.segment}:${p.row}`, p.proposed]));
   // Yang belum dikerjakan dan menurut aturan baru Apresiasi: hilang dari tracker, muncul di daftar Apresiasi.
   const gone = planRemoval(snap.items, snap.raw, plan, packaged).remove;
-  const goneKeys = new Set(gone.map((r) => `${r.segment}:${r.id}`));
-  const items = snap.items.filter((i) => !goneKeys.has(`${i.segment}:${i.id}`)).map((i) => ({ ...i, klass: changes.get(`${i.segment}:${i.id}`) ?? i.klass }));
+  const goneRows = new Set(gone.map((r) => `${r.segment}:${r.row}`));
+  const items = snap.items.filter((i) => !goneRows.has(`${i.segment}:${i.row}`)).map((i) => ({ ...i, klass: changes.get(`${i.segment}:${i.row}`) ?? i.klass }));
 
   // Perpindahan dari Apresiasi, plus jawaban baru yang di produksi akan ditambahkan sinkronisasi.
   const tracked = new Set([...snap.items, ...snap.removed].map((i) => `${i.segment}:${i.responseId}`));
   const fresh = candidates.filter((c) => c.classification.needsFollowup && c.date >= RULES_SINCE && !tracked.has(`${c.segment}:${c.responseId}`));
-  const goneRows = new Set(gone.map((r) => `${r.segment}:${r.row}`));
   const raw = { b2c: snap.raw.b2c.filter((r) => !goneRows.has(`b2c:${r.row}`)), b2b: snap.raw.b2b.filter((r) => !goneRows.has(`b2b:${r.row}`)) };
   const nextRow = { ...snap.nextRow };
   const all = [...snap.items, ...snap.removed];

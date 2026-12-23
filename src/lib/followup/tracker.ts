@@ -186,6 +186,17 @@ export const clearTrackerCache = () => {
   snapshot = null;
 };
 
+/** Isi tab tracker di Google Sheet (cermin), hanya baca, per nomor baris. Dipakai migrasi untuk melihat ketikan langsung di Sheet. */
+export async function readMirrorSheet(): Promise<Record<Segment, Map<number, unknown[]>>> {
+  const url = new URLSearchParams();
+  for (const seg of ["b2c", "b2b"] as const) url.append("ranges", `'${SHEET_TAB[seg]}'!A1:AZ`);
+  url.set("valueRenderOption", "UNFORMATTED_VALUE");
+  url.set("dateTimeRenderOption", "SERIAL_NUMBER");
+  const json = await callGoogle<{ valueRanges: { values?: unknown[][] }[] }>(`/values:batchGet?${url}`);
+  const rows = (k: number) => new Map((json.valueRanges[k]?.values ?? []).map((cells, i) => [i + 1, cells]));
+  return { b2c: rows(0), b2b: rows(1) };
+}
+
 export async function readTracker(opts: { fresh?: boolean } = {}): Promise<TrackerSnapshot> {
   if (!opts.fresh && snapshot && Date.now() - snapshot.fetchedAt < SNAPSHOT_TTL_MS) return snapshot;
   const url = new URLSearchParams();

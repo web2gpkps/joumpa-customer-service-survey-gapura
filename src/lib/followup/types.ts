@@ -43,7 +43,12 @@ export const classOptions = (items: { klass: string }[]): string[] => [
  * Jawaban bertanggal survei sebelum ini dan belum ada di tracker (dulu dibaca Apresiasi) tidak dipindah otomatis.
  * Jawaban itu tetap di tab Apresiasi dengan usulan kategori sampai disetujui pemilik.
  */
-export const RULES_SINCE: string = process.env.SCREENING_BEFORE?.trim() || "2026-12-23";
+/**
+ * Tanggal aturan baru dipasang di produksi (env SCREENING_BEFORE, YYYY-MM-DD). Bila kosong atau salah format, semua
+ * jawaban dianggap lama: sinkronisasi tidak menambah apa pun otomatis, pemindahan hanya lewat skrip migrasi (bercadangan).
+ */
+export const SCREENING_SET: boolean = /^\d{4}-\d{2}-\d{2}$/.test(process.env.SCREENING_BEFORE?.trim() ?? "");
+export const RULES_SINCE: string = SCREENING_SET ? process.env.SCREENING_BEFORE!.trim() : "9999-12-31";
 
 /** Pembacaan sistem untuk jawaban yang tidak perlu ditindaklanjuti. Ditampilkan di tab Apresiasi, belum masuk sheet. */
 export const APPRECIATION = "Apresiasi";

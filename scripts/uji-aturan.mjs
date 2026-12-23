@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import "./ts-hook.mjs";
 
 process.env.TRACKER_BACKEND = "google";
+process.env.SCREENING_BEFORE = "2026-12-23";
 const { classify, buildSummary } = await import("../src/lib/followup/classify.ts");
 const { buildCandidates } = await import("../src/lib/followup/candidates.ts");
 const { autoTarget } = await import("../src/lib/followup/supabase-transport.ts");
@@ -10,6 +11,7 @@ const { COL, TARGET_DAYS } = await import("../src/lib/followup/types.ts");
 const { planMigration, rowsToWrite, planMoves, planUndo, movedTarget } = await import("../src/lib/followup/migration.ts");
 const { applyPreview } = await import("../src/lib/followup/preview-view.ts");
 const { previewOn, previewAllows } = await import("../src/lib/preview.ts");
+const { uploadToDrive } = await import("../src/lib/followup/evidence.ts");
 const { rpc } = await import("../src/lib/followup/supabase-transport.ts");
 const { callGoogle } = await import("../src/lib/followup/tracker.ts");
 
@@ -59,6 +61,10 @@ for (const t of ["enggak ada kendala", "tidak pernah ada kendala", "not bad"]) {
 test("kamus", "saran panjang tanpa kata kunci tidak jadi Apresiasi", () =>
   assert.notEqual(classify({ ...base, suggestion: "Kalau boleh di area kedatangan diberi papan nama besar supaya keluarga kami mudah menemukan orang yang menunggu di sana nanti" }).klass, null));
 
+for (const t of ["kurang ramah", "kurang dingin"]) {
+  test("kamus", `keluhan: ${t}`, () => is({ suggestion: t }, K, "Tinggi"));
+}
+
 // B2C (dua kolom kendala) dan B2B dari baris sheet karangan.
 const headers = ["5. Apakah Anda mengalami kendala selama menggunakan layanan?", "Apakah Anda mengalami kendala selama menggunakan layanan?"];
 const response = (id, rowIndex, over = {}) => ({ id, rowIndex, date: "2026-12-24", station: "CGK", services: [], channels: [], institution: "PT Contoh", nps: 9, scores: [5], comments: { best: "", improve: "", suggestion: "" }, ...over });
@@ -73,12 +79,15 @@ const of = (s) => buildCandidates(data, s).map((c) => [c.classification.klass, c
 test("B2C", "A. Ya di kolom kedua, Tidak, butir 3", () => assert.deepEqual(of("b2c"), [[K, "Tinggi"], [null, null], [S, "Sedang"]]));
 test("B2B", "A. Ya dan saran", () => assert.deepEqual(of("b2b"), [[K, "Tinggi"], [P, "Rendah"]]));
 
-test("migrasi", "manual dilewati, Apresiasi tidak ditulis", () => {
+test("migrasi", "semua dinilai ulang termasuk manual, Apresiasi tidak ditulis", () => {
   const item = (id, responseId, klass, systemClass = klass) => ({ segment: "b2c", id, row: 3, responseId, klass, systemClass, history: "" });
   const cands = buildCandidates(data, "b2c");
   const plan = planMigration([item("1", "c1", "Pengalaman Kendala"), item("2", "c2", "Skor Rendah"), item("3", "c3", "Indikasi Kendala", "Skor Rendah"), item("4", "", "Skor Rendah")], cands);
   assert.deepEqual(plan.map((p) => p.status), ["berubah", "jadi Apresiasi (putusan pemilik)", "berubah", "tanpa jawaban survei"]);
-  assert.deepEqual(rowsToWrite(plan).map((p) => p.id), ["1"]);
+  assert.deepEqual(rowsToWrite(plan).map((p) => p.id), ["1", "3"]);
+  assert.deepEqual(rowsToWrite(plan, true).map((p) => p.id), ["1"]);
+  assert.deepEqual(plan.map((p) => p.manual), [false, false, true, false]);
+  assert.deepEqual(rowsToWrite(planMigration([item("5", "c3", "Saran Perbaikan")], cands)).map((p) => p.proposed), [S]);
 });
 
 // Pindah dari Apresiasi, pembatalan, dan mode pratinjau.
@@ -102,7 +111,7 @@ test("pratinjau", "item pindahan muncul tanpa mengubah salinan asli", () => {
   assert.deepEqual(shown.items.map((i) => [i.id, i.klass]), [["B2C-007", "Skor Rendah"], ["B2C-008", S]]);
   assert.equal(snap.items.length, 1);
 });
-process.env.PRATINJAU_ATURAN = "1";
+process.env.PRATINJAU_ATURAN = "1 ";
 process.env.NODE_ENV = "production";
 test("pratinjau", "mati di produksi", () => assert.equal(previewOn(), false));
 process.env.NODE_ENV = "development";
@@ -115,9 +124,16 @@ test("pratinjau", "hanya permintaan baca yang lolos", () => {
   assert.equal(previewAllows("https://sheets.googleapis.com/v4/spreadsheets/x/values/A1", "PUT"), false);
   assert.equal(previewAllows("https://x.test/storage/v1/object/a", "POST"), false);
 });
-for (const [name, call] of [["rpc tulis ditolak", () => rpc("tk_apply")], ["tulis Sheet ditolak", () => callGoogle("/values:batchUpdate", { method: "POST" })]]) {
+for (const [name, call] of [["rpc tulis ditolak", () => rpc("tk_apply")], ["tulis Sheet ditolak", () => callGoogle("/values:batchUpdate", { method: "POST" })], ["unggah Drive ditolak", () => uploadToDrive("a.pdf", new Uint8Array())]]) {
   const error = await call().then(() => null, (e) => e);
   test("pratinjau", name, () => assert.match(String(error), /Mode pratinjau/));
+}
+
+// Tanpa SCREENING_BEFORE (atau salah format) tidak ada yang dipindah otomatis.
+const { spawnSync } = await import("node:child_process");
+for (const value of ["", "23-12-2026"]) {
+  const out = spawnSync(process.execPath, ["--input-type=module", "-e", 'await import("./scripts/ts-hook.mjs"); console.log((await import("./src/lib/followup/types.ts")).RULES_SINCE)'], { env: { ...process.env, SCREENING_BEFORE: value }, encoding: "utf8" });
+  test("batas", `SCREENING_BEFORE "${value}" menahan semua`, () => assert.equal(out.stdout.trim(), "9999-12-31", out.stderr));
 }
 
 console.log(`Lolos ${pass}, gagal ${fails.length}`);

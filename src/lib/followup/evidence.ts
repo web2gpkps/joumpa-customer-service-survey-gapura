@@ -5,6 +5,7 @@
  *
  * Env: EVIDENCE_UPLOAD_URL (alamat Web App) dan EVIDENCE_UPLOAD_TOKEN (token rahasia). Panduan: integrations/apps-script-evidence-upload.gs
  */
+import { PREVIEW_MESSAGE, previewOn } from "../preview";
 import { ALL_EVIDENCE_EXTS, EVIDENCE_MAX_BYTES, extOf, formatBytes } from "./evidence-shared";
 
 export const evidenceConfigured = (): boolean =>
@@ -103,6 +104,7 @@ export interface UploadedFile {
 
 /** Kirim satu berkas ke Drive. Melempar galat berpesan jelas bila gagal. */
 export async function uploadToDrive(fileName: string, bytes: Uint8Array): Promise<UploadedFile> {
+  if (previewOn()) throw new Error(PREVIEW_MESSAGE);
   if (!evidenceConfigured()) throw new Error("Penyimpanan evidence belum tersambung ke Database.");
   const ext = extOf(fileName);
   let res: Response;

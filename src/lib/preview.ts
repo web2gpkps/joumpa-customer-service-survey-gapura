@@ -2,7 +2,7 @@
  * Mode pratinjau lokal aturan baru: PRATINJAU_ATURAN=1 pada `npm run dev`. Mati secara bawaan dan tidak pernah aktif di
  * produksi atau Vercel. Selama aktif tidak ada yang ditulis ke Supabase, Google Sheet, atau layanan lain.
  */
-export const previewOn = (): boolean => process.env.PRATINJAU_ATURAN === "1" && process.env.NODE_ENV === "development" && !process.env.VERCEL;
+export const previewOn = (): boolean => process.env.PRATINJAU_ATURAN?.trim() === "1" && process.env.NODE_ENV === "development" && !process.env.VERCEL;
 
 export const PREVIEW_MESSAGE = "Mode pratinjau: tidak menyimpan.";
 

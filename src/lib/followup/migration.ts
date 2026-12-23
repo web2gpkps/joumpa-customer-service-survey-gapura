@@ -18,8 +18,8 @@ export function planMigration(items: FollowupItem[], candidates: Candidate[]) {
   });
 }
 
-/** Hanya baris "berubah"; yang pernah diubah manual dilewati kecuali diminta. */
-export const rowsToWrite = (plan: ReturnType<typeof planMigration>, includeManual = false) => plan.filter((p) => p.status === "berubah" && (includeManual || !p.manual));
+/** Semua baris "berubah", termasuk yang pernah diubah manual (ditandai di pratinjau), kecuali diminta dilewati. */
+export const rowsToWrite = (plan: ReturnType<typeof planMigration>, skipManual = false) => plan.filter((p) => p.status === "berubah" && !(skipManual && p.manual));
 
 /**
  * Jawaban di Apresiasi (sebelum RULES_SINCE, di luar tracker) yang menurut aturan baru harus ditindaklanjuti.

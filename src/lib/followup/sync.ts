@@ -16,7 +16,7 @@ import { buildCandidates, type Candidate } from "./candidates";
 import { release, setIfAbsent } from "./kv";
 import { matchLegacy, type LegacyRow, type MatchCandidate } from "./match";
 import { appendRows, ensureSchema, nextId, readTracker, writeCells, type CellWrite, type NewRow } from "./tracker";
-import { APPRECIATION, categoriesFor, type FollowupItem, type Segment, RULES_SINCE, type Priority } from "./types";
+import { APPRECIATION, categoriesFor, type FollowupItem, type Segment, RULES_SINCE, SCREENING_SET, type Priority } from "./types";
 
 export interface SyncStatus {
   at: number;
@@ -167,6 +167,7 @@ export async function syncTracker(opts: { minIntervalMs: number; fresh?: boolean
         status.added += Math.min(CHUNK, rows.length - i);
       }
     }
+    if (!SCREENING_SET) status.error = "SCREENING_BEFORE belum diset: jawaban baru belum ditambahkan otomatis ke tracker.";
   } catch (err) {
     status.error = err instanceof Error ? err.message : String(err);
     console.error("Sinkronisasi tracker gagal:", err);

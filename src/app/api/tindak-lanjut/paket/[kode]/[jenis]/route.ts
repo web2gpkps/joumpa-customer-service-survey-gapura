@@ -1,7 +1,9 @@
 import { getCabangStation, getRole } from "@/lib/followup/auth";
+import { contactsOf } from "@/lib/followup/candidates";
 import { buildPackageExcel, buildPackagePdf, buildPackageWord, packageFileBase } from "@/lib/followup/package-docs";
 import { PKG_PATTERN } from "@/lib/followup/package-core";
 import { PackageError, findPackage, itemsOfPackage } from "@/lib/followup/package-service";
+import { getDashboardData } from "@/lib/sheets";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -20,7 +22,8 @@ export async function GET(_request: Request, ctx: { params: Promise<{ kode: stri
     if (role === "cabang" && pkg.station !== (await getCabangStation())) return text("Paket tidak ditemukan.", 404);
     const items = await itemsOfPackage(pkg);
     const base = packageFileBase(pkg);
-    const body = jenis === "pdf" ? buildPackagePdf(pkg, items) : jenis === "word" ? await buildPackageWord(pkg, items) : await buildPackageExcel(pkg, items);
+    const contacts = contactsOf(await getDashboardData(), items);
+    const body = jenis === "pdf" ? buildPackagePdf(pkg, items, contacts) : jenis === "word" ? await buildPackageWord(pkg, items, contacts) : await buildPackageExcel(pkg, items, contacts);
     return new Response(new Uint8Array(body), {
       headers: {
         "Content-Type": jenis === "pdf" ? "application/pdf" : jenis === "word" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

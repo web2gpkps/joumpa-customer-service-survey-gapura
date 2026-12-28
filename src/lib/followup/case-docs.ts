@@ -1,7 +1,7 @@
 /**
  * Laporan dan tindak lanjut untuk SATU case (satu ID, B2C atau B2B). PDF = laporan final (isi terakhir dari tracker),
  * Word = form yang bisa diisi/diedit. Header memuat dua logo: Gapura (kiri) dan JOUMPA (kanan).
- * Dokumen per case memuat nama dan No. HP responden (izin pemilik, 16 Des 2026, supaya cabang dapat menghubungi);
+ * Dokumen per case memuat nama, No. HP, dan email responden (izin pemilik, 16 Des 2026, supaya cabang dapat menghubungi);
  * hanya bisa diunduh peran yang sudah login menu Tindak Lanjut.
  */
 import { jsPDF } from "jspdf";
@@ -21,6 +21,7 @@ function details(i: FollowupItem, d: ResponseDetail | null): [string, string][] 
   const rows: [string, string][] = [
     [b2c ? "Nama penumpang" : "Nama responden", d?.name || "-"],
     ["No. HP", d?.phone || "-"],
+    ["Email", d?.email || "-"],
     ["Segmen", `${SEGMENT_META[i.segment].label} (${SEGMENT_META[i.segment].audience})`],
     ["Tanggal survei", formatDate(i.date, true)],
     ["Bandara", i.station || "-"],

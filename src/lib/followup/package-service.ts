@@ -7,6 +7,7 @@ import { storeEvidence } from "./evidence-store";
 import { EVIDENCE_TITLE_MAX, PACKAGE_EVIDENCE_EXTS, PACKAGE_EVIDENCE_FILE_BYTES, PACKAGE_EVIDENCE_TOTAL_BYTES, evidenceFileName, extOf, formatBytes } from "./evidence-shared";
 import { release, setIfAbsent } from "./kv";
 import {
+  COLLECTIVE_CATEGORY,
   PKG_PATTERN,
   codeFromBytes,
   groupOpen,
@@ -132,8 +133,6 @@ export async function createPackages(input: CreateInput, who: string, now = new 
 /* ---------- paket kolektif dari case yang dicentang ---------- */
 
 export const COLLECTIVE_MAX = 500;
-/** Judul kategori bila case yang dicentang berasal dari lebih dari satu kategori. */
-export const COLLECTIVE_CATEGORY = "Kolektif";
 
 export function validateCollective(input: unknown): string[] {
   const raw = Array.isArray(input) ? input : null;

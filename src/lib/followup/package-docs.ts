@@ -1,6 +1,6 @@
 /**
- * PDF, Excel, dan Word untuk satu paket laporan cabang. Dikirim ke pihak cabang, jadi nama, No. HP, dan email responden
- * tidak pernah dicetak (hanya ringkasan feedback, skor, layanan, dan penerbangan/instansi).
+ * PDF, Excel, dan Word untuk satu paket laporan cabang. Memuat nama, No. HP, dan email responden supaya cabang dapat
+ * menindaklanjuti (keputusan pemilik 28 Des). Berkas ini berisi data pribadi.
  * Satu paket memuat case B2C dan B2B; di setiap dokumen isinya dipisah menjadi daftar B2C dan daftar B2B.
  */
 import ExcelJS from "exceljs";
@@ -10,7 +10,8 @@ import { INK, INK2, LINE, MUTED, SUNKEN, t } from "../export/pdf";
 import { formatDate } from "../format";
 import { SEGMENT_META } from "../survey-config";
 import { LOGO_MM, REPLY_GUIDE, loadLogos, logoRow, para, run, zipDocx } from "./docx-kit";
-import { bySegment, isClosedStatus, packageDue, type PackageRecord } from "./package-core";
+import { ALL_CATEGORY, COLLECTIVE_CATEGORY, bySegment, isClosedStatus, packageDue, type PackageRecord } from "./package-core";
+import type { Contact } from "./candidates";
 import type { FollowupItem, Segment } from "./types";
 
 export { REPLY_GUIDE };
@@ -31,6 +32,14 @@ export const feedbackOf = (i: FollowupItem) => clip([i.summary, i.quote && !i.su
 
 export const sentOn = (createdAt: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(createdAt));
 
+type Contacts = Map<string, Contact>;
+
+const contactText = (c: Contact | undefined) => [c?.name || "-", c?.phone || "-", c?.email || "-"].join("\n");
+
+/** Paket gabungan tidak dipisah per kategori, jadi kategori ditulis di tiap baris. */
+const rowFeedback = (pkg: PackageRecord, i: FollowupItem) =>
+  `${pkg.category === ALL_CATEGORY || pkg.category === COLLECTIVE_CATEGORY ? `[${i.category}] ` : ""}${feedbackOf(i) || "Tanpa ringkasan"}`;
+
 /** Label konteks per segmen: nomor penerbangan (B2C) atau instansi (B2B). */
 const contextLabel = (segment: Segment) => (segment === "b2c" ? "Nomor Penerbangan" : "Instansi");
 
@@ -45,7 +54,7 @@ const dataUrl = (png: Buffer) => `data:image/png;base64,${png.toString("base64")
 
 /* ---------- PDF (laporan final) ---------- */
 
-export function buildPackagePdf(pkg: PackageRecord, items: FollowupItem[]): Buffer {
+export function buildPackagePdf(pkg: PackageRecord, items: FollowupItem[], contacts: Contacts = new Map()): Buffer {
   const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "landscape", compress: true });
   const W = 297;
   const M = 12;
@@ -97,28 +106,31 @@ export function buildPackagePdf(pkg: PackageRecord, items: FollowupItem[]): Buff
       startY: startY + 7,
       margin: { left: M, right: M, top: 16, bottom: 14 },
       theme: "plain",
+      rowPageBreak: "avoid", // nama dan No. HP satu responden tidak terbelah antar halaman
       styles: { font: "helvetica", fontSize: 7.8, textColor: INK, cellPadding: { top: 1.6, bottom: 1.6, left: 1.8, right: 1.8 }, lineColor: LINE, valign: "top", minCellHeight: 13 },
       headStyles: { fillColor: INK, textColor: [255, 255, 255], fontStyle: "bold", fontSize: 7.8, minCellHeight: 7 },
       bodyStyles: { lineWidth: { bottom: 0.2 } },
       columnStyles: {
         0: { cellWidth: 7 },
-        1: { cellWidth: 20, font: "courier" },
-        2: { cellWidth: 19 },
-        3: { cellWidth: 16 },
-        4: { cellWidth: 58 },
-        5: { cellWidth: 32 },
-        6: { cellWidth: 24 },
-        7: { cellWidth: 19 },
-        8: { cellWidth: 24, fillColor: SUNKEN },
-        9: { cellWidth: 46, fillColor: SUNKEN },
+        1: { cellWidth: 18, font: "courier" },
+        2: { cellWidth: 17 },
+        3: { cellWidth: 15 },
+        4: { cellWidth: 33 },
+        5: { cellWidth: 52 },
+        6: { cellWidth: 30 },
+        7: { cellWidth: 22 },
+        8: { cellWidth: 18 },
+        9: { cellWidth: 22, fillColor: SUNKEN },
+        10: { cellWidth: 39, fillColor: SUNKEN },
       },
-      head: [["No", "ID Case", "Tgl survei", "Prioritas", "Ringkasan feedback", "Butir skor 3 atau kurang", ctx, "Batas", "Status", "Tindakan"]],
+      head: [["No", "ID Case", "Tgl survei", "Prioritas", "Penumpang (nama, HP, email)", "Ringkasan feedback", "Butir skor 3 atau kurang", ctx, "Batas", "Status", "Tindakan"]],
       body: g.items.map((i, k) => [
         String(k + 1),
         i.id,
         formatDate(i.date),
         i.priority,
-        t(feedbackOf(i) || "Tanpa ringkasan"),
+        t(contactText(contacts.get(i.id))),
+        t(rowFeedback(pkg, i)),
         t(clip(i.lowItems === "Tidak ada" ? "-" : i.lowItems, 150)),
         t(clip(i.context || "-", 60)),
         formatDate(packageDue(i, pkg.createdAt)),
@@ -155,7 +167,7 @@ const INPUT_FILL = "FFFDF1D8";
 const BRAND = "FF0D7A4D";
 const STATUS_OPTIONS = ["Dalam proses", "Selesai", "Tidak perlu tindak lanjut"];
 
-export async function buildPackageExcel(pkg: PackageRecord, items: FollowupItem[]): Promise<Buffer> {
+export async function buildPackageExcel(pkg: PackageRecord, items: FollowupItem[], contacts: Contacts = new Map()): Promise<Buffer> {
   const groups = bySegment(items).map((g) => ({ ...g, items: sortForDoc(g.items) }));
   const total = groups.reduce((n, g) => n + g.items.length, 0);
   const logos = loadLogos();
@@ -167,7 +179,7 @@ export async function buildPackageExcel(pkg: PackageRecord, items: FollowupItem[
   for (const g of groups) {
     const meta = SEGMENT_META[g.segment];
     const ws = wb.addWorksheet(meta.label, { views: [{ state: "frozen", ySplit: 5, xSplit: 1 }], properties: { tabColor: { argb: BRAND } } });
-    ws.columns = [16, 13, 11, 62, 38, 26, 28, 14, 24, 52, 15, 22].map((width) => ({ width }));
+    ws.columns = [16, 13, 11, 24, 18, 26, 62, 38, 26, 28, 14, 24, 52, 15, 22].map((width) => ({ width }));
 
     if (logos.gapura) {
       const id = wb.addImage({ buffer: logos.gapura as unknown as ExcelJS.Buffer, extension: "png" });
@@ -192,14 +204,17 @@ export async function buildPackageExcel(pkg: PackageRecord, items: FollowupItem[
     // Baris 4 sengaja kosong sebagai spasi; judul tabel di baris 5. Petunjuk lengkap ada di lembar "Petunjuk".
     ws.getRow(4).height = 8;
 
-    const head = ["ID Case", "Tanggal Survei", "Prioritas", "Ringkasan Feedback", "Butir Skor ≤ 3", "Layanan", contextLabel(g.segment), "Batas Tindak Lanjut", "Status", "Tindakan Tindak Lanjut", "Tanggal Selesai", "PIC Cabang"];
+    const head = ["ID Case", "Tanggal Survei", "Prioritas", "Nama Penumpang", "No. HP", "Email", "Ringkasan Feedback", "Butir Skor ≤ 3", "Layanan", contextLabel(g.segment), "Batas Tindak Lanjut", "Status", "Tindakan Tindak Lanjut", "Tanggal Selesai", "PIC Cabang"];
     const HEAD_ROW = 5;
+    const col = (name: string) => head.indexOf(name);
+    const INPUT_FROM = col("Status");
+    const WRAP = [col("Ringkasan Feedback"), col("Butir Skor ≤ 3"), col("Tindakan Tindak Lanjut")];
     const hr = ws.getRow(HEAD_ROW);
     head.forEach((h, c) => {
       const cell = hr.getCell(c + 1);
       cell.value = h;
       cell.font = font({ bold: true, color: { argb: "FFFFFFFF" } });
-      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: c >= 8 ? BRAND : HEAD_FILL } };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: c >= INPUT_FROM ? BRAND : HEAD_FILL } };
       cell.alignment = { vertical: "middle", wrapText: true };
     });
     hr.height = 30;
@@ -210,7 +225,10 @@ export async function buildPackageExcel(pkg: PackageRecord, items: FollowupItem[
         i.id,
         i.date,
         i.priority,
-        feedbackOf(i) || "Tanpa ringkasan",
+        contacts.get(i.id)?.name ?? "",
+        contacts.get(i.id)?.phone ?? "",
+        contacts.get(i.id)?.email ?? "",
+        rowFeedback(pkg, i),
         i.lowItems === "Tidak ada" ? "" : clip(i.lowItems, 300),
         clip(i.services, 120),
         clip(i.context, 80),
@@ -225,13 +243,13 @@ export async function buildPackageExcel(pkg: PackageRecord, items: FollowupItem[
         // Teks selalu ditulis sebagai teks biasa; sel tidak pernah berisi rumus.
         cell.value = v;
         cell.font = font(c === 0 ? { name: "Consolas", size: 10 } : c === 2 && i.priority === "Tinggi" ? { bold: true, color: { argb: "FFB42318" } } : {});
-        cell.alignment = { vertical: "top", wrapText: c === 3 || c === 4 || c === 9 };
+        cell.alignment = { vertical: "top", wrapText: WRAP.includes(c) };
         cell.border = { bottom: { style: "thin", color: { argb: "FFE2E0D8" } } };
-        if (c >= 8) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: INPUT_FILL } };
+        if (c >= INPUT_FROM) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: INPUT_FILL } };
       });
       // Kolom tanggal selesai berformat tanggal agar Excel tidak mengubah ketikan cabang menjadi serial.
-      r.getCell(11).numFmt = "dd mmm yyyy";
-      r.getCell(9).dataValidation = { type: "list", allowBlank: true, formulae: [`"${STATUS_OPTIONS.join(",")}"`], showErrorMessage: true, errorTitle: "Status", error: "Pilih salah satu status dari daftar." };
+      r.getCell(col("Tanggal Selesai") + 1).numFmt = "dd mmm yyyy";
+      r.getCell(col("Status") + 1).dataValidation = { type: "list", allowBlank: true, formulae: [`"${STATUS_OPTIONS.join(",")}"`], showErrorMessage: true, errorTitle: "Status", error: "Pilih salah satu status dari daftar." };
       r.height = 42;
     });
     ws.autoFilter = { from: { row: HEAD_ROW, column: 1 }, to: { row: HEAD_ROW + Math.max(g.items.length, 1), column: head.length } };
@@ -260,15 +278,16 @@ export async function buildPackageExcel(pkg: PackageRecord, items: FollowupItem[
 /** Kolom tabel Word identik untuk B2C dan B2B (parser balasan mengandalkan urutan yang sama). */
 const WORD_COLS: [string, number, boolean][] = [
   ["No", 500, false],
-  ["ID Case", 1500, false],
-  ["Tgl Survei", 1100, false],
+  ["ID Case", 1300, false],
+  ["Tgl Survei", 1000, false],
   ["Prioritas", 900, false],
-  ["Ringkasan Feedback", 4300, false],
-  ["Batas", 1100, false],
-  ["Status", 1500, true],
-  ["Tindakan", 2400, true],
-  ["Tanggal Selesai", 1200, true],
-  ["Evidence (nama berkas)", 1204, true],
+  ["Penumpang (nama, HP, email)", 2300, false],
+  ["Ringkasan Feedback", 3100, false],
+  ["Batas", 1000, false],
+  ["Status", 1400, true],
+  ["Tindakan", 2000, true],
+  ["Tanggal Selesai", 1100, true],
+  ["Evidence (nama berkas)", 1104, true],
 ];
 
 function wCell(text: string, w: number, o: { head?: boolean; input?: boolean; b?: boolean; color?: string } = {}) {
@@ -281,7 +300,7 @@ function wCell(text: string, w: number, o: { head?: boolean; input?: boolean; b?
   );
 }
 
-export async function buildPackageWord(pkg: PackageRecord, items: FollowupItem[]): Promise<Buffer> {
+export async function buildPackageWord(pkg: PackageRecord, items: FollowupItem[], contacts: Contacts = new Map()): Promise<Buffer> {
   const groups = bySegment(items).map((g) => ({ ...g, items: sortForDoc(g.items) }));
   const all = groups.flatMap((g) => g.items);
   const logos = loadLogos();
@@ -313,10 +332,10 @@ export async function buildPackageWord(pkg: PackageRecord, items: FollowupItem[]
     `<w:tr><w:trPr><w:tblHeader/></w:trPr>${WORD_COLS.map(([h, w]) => wCell(h, w, { head: true })).join("")}</w:tr>` +
     rows
       .map((i, k) => {
-        const feedback = feedbackOf(i) || "Tanpa ringkasan";
+        const feedback = rowFeedback(pkg, i);
         const ctx = i.context ? `\n${contextLabel(segment)}: ${clip(i.context, 80)}` : "";
         const low = i.lowItems === "Tidak ada" ? "" : `\nButir skor 3 atau kurang: ${clip(i.lowItems, 200)}`;
-        const cells = [String(k + 1), i.id, formatDate(i.date), i.priority, feedback + ctx + low, formatDate(packageDue(i, pkg.createdAt)), "", "", "", ""];
+        const cells = [String(k + 1), i.id, formatDate(i.date), i.priority, contactText(contacts.get(i.id)), feedback + ctx + low, formatDate(packageDue(i, pkg.createdAt)), "", "", "", ""];
         return `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells.map((v, c) => wCell(v, WORD_COLS[c][1], { input: WORD_COLS[c][2], b: c === 3 && i.priority === "Tinggi", color: c === 3 && i.priority === "Tinggi" ? "B42318" : undefined })).join("")}</w:tr>`;
       })
       .join("") +

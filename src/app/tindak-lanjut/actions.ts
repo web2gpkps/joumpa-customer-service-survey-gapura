@@ -175,9 +175,9 @@ export async function getItemDetail(segment: string, responseId: string, id: str
     if (isCabang && (!item || item.station !== (await getCabangStation()))) return null;
     const rid = String((isCabang ? item?.responseId : responseId) ?? "").slice(0, 40);
     const response = rid ? responseDetail(data, seg, rid) : null;
-    // Akses cabang tidak pernah menerima identitas responden: nama dan No. HP dikosongkan di server, bukan hanya disembunyikan di layar.
-    // Jam kirim yang persis juga dibuang (cukup tanggal) agar tidak bisa dicocokkan ke manifes penerbangan.
-    const safe = response && isCabang ? { ...response, name: "", phone: "", email: "", submittedAt: dateOnly(response.submittedAt) } : response;
+    // Akses cabang juga menerima kontak responden (keputusan pemilik 28 Des), hanya untuk case stasiun pilihannya.
+    // Jam kirim yang persis tetap dibuang untuk cabang (cukup tanggal).
+    const safe = response && isCabang ? { ...response, submittedAt: dateOnly(response.submittedAt) } : response;
     return { history: item?.history ?? "", response: safe };
   } catch (err) {
     console.error("Gagal memuat detail:", err);

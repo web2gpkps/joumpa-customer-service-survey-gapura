@@ -121,7 +121,7 @@ export function FollowupDrawer({
   onPromoted: () => void;
 }) {
   const editable = canEdit(role);
-  /** Akses cabang: hanya menambah remarks (tidak menimpa tindakan lama), status On Progress/Closed, dan evidence. Tanpa identitas responden. */
+  /** Akses cabang: hanya menambah remarks (tidak menimpa tindakan lama), status On Progress/Closed, dan evidence. */
   const isCabang = role === "cabang";
   const isItem = selection.kind === "item";
   const item = isItem ? selection.item : null;
@@ -656,8 +656,6 @@ export function FollowupDrawer({
             {r && (
               <div className="mt-3 space-y-4">
                 <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-                  {!isCabang && (
-                    <>
                   <div>
                     <dt className="text-xs text-muted">Nama</dt>
                     <dd className="font-semibold text-ink">{r.name || "-"}</dd>
@@ -679,8 +677,6 @@ export function FollowupDrawer({
                     <dt className="text-xs text-muted">Email</dt>
                     <dd className="font-semibold text-ink">{r.email || <span className="font-normal text-muted">Tidak ditanyakan di formulir</span>}</dd>
                   </div>
-                    </>
-                  )}
                   <div>
                     <dt className="text-xs text-muted">Masuk pada</dt>
                     <dd className="text-ink">{r.submittedAt || "-"}</dd>

@@ -1,9 +1,10 @@
 /**
- * Paket laporan cabang: sekumpulan item tindak lanjut untuk satu cabang, satu kategori, dan satu rentang tanggal survei.
+ * Paket laporan cabang: sekumpulan item tindak lanjut untuk satu cabang dan satu rentang tanggal survei, berisi satu
+ * kategori atau gabungan (Semua kategori / Kolektif).
  * Satu paket memuat case B2C dan B2B sekaligus; dokumen dan tampilan memisahkannya menjadi daftar B2C dan daftar B2B.
  * Berkas ini murni (tanpa jaringan, tanpa impor server) sehingga aman dipakai browser dan server.
  */
-import { CLOSED_STATUSES, STATUSES, TARGET_DAYS, type FollowupItem, type Priority, type Status } from "./types";
+import { ALL_CATEGORIES, CLOSED_STATUSES, STATUSES, TARGET_DAYS, type FollowupItem, type Priority, type Status } from "./types";
 
 export const PKG_PREFIX = "PKT-";
 export const PKG_PATTERN = /^PKT-[A-Z0-9]{6}$/;
@@ -15,6 +16,11 @@ export function codeFromBytes(bytes: Uint8Array): string {
   for (let i = 0; i < 6; i++) s += CODE_CHARS[bytes[i] % CODE_CHARS.length];
   return PKG_PREFIX + s;
 }
+
+/** Judul kategori paket yang dibuat tanpa memilih kategori: satu paket per cabang, tidak dipecah. */
+export const ALL_CATEGORY = "Semua kategori";
+/** Judul kategori bila case yang dicentang berasal dari lebih dari satu kategori. */
+export const COLLECTIVE_CATEGORY = "Kolektif";
 
 export interface PackageRecord {
   code: string;
@@ -89,7 +95,7 @@ export function selectItems(items: FollowupItem[], q: { station: string; categor
   return items.filter(
     (i) =>
       i.station === q.station &&
-      i.category === q.category &&
+      (q.category === ALL_CATEGORY || i.category === q.category) &&
       i.date >= q.from &&
       i.date <= q.to &&
       !isClosedStatus(i.status) &&
@@ -97,23 +103,25 @@ export function selectItems(items: FollowupItem[], q: { station: string; categor
   );
 }
 
-/** Kelompok (bandara x kategori) yang punya case terbuka pada rentang tanggal; dasar tabel "Buat paket". */
+/** Calon paket pada rentang tanggal (bandara, atau bandara x kategori bila kategori tertentu dipilih); dasar tabel "Buat paket". */
 export interface GroupCount {
   station: string;
   category: string;
   count: number;
   high: number;
 }
-/** stations wajib dipilih oleh pemanggil; categories dan klasses kosong = semua. */
+/** stations wajib dipilih oleh pemanggil; klasses kosong = semua. categories kosong atau lengkap = satu paket per cabang. */
 export function groupOpen(items: FollowupItem[], q: { stations: string[]; categories: string[]; from: string; to: string; klasses?: string[] }): GroupCount[] {
   const map = new Map<string, GroupCount>();
+  const whole = !q.categories.length || ALL_CATEGORIES.every((c) => q.categories.includes(c));
   for (const i of items) {
     if (isClosedStatus(i.status) || i.date < q.from || i.date > q.to) continue;
     if (q.stations.length && !q.stations.includes(i.station)) continue;
-    if (q.categories.length && !q.categories.includes(i.category)) continue;
+    if (!whole && !q.categories.includes(i.category)) continue;
     if (q.klasses?.length && !q.klasses.includes(i.klass)) continue;
-    const key = `${i.station}\u0000${i.category}`;
-    const g = map.get(key) ?? { station: i.station, category: i.category, count: 0, high: 0 };
+    const category = whole ? ALL_CATEGORY : i.category;
+    const key = `${i.station}\u0000${category}`;
+    const g = map.get(key) ?? { station: i.station, category, count: 0, high: 0 };
     g.count++;
     if (i.priority === "Tinggi") g.high++;
     map.set(key, g);

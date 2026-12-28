@@ -178,3 +178,34 @@ export function responseDetail(data: ServerDashboardData, segment: Segment, resp
     ),
   };
 }
+
+export interface Contact {
+  name: string;
+  phone: string;
+  email: string;
+}
+
+/**
+ * Kontak responden per ID case, untuk ditindaklanjuti dan ikut di file unduhan. Data pribadi: hanya diberikan kepada
+ * pengguna yang sudah masuk menu Tindak Lanjut; tidak disimpan ke tracker.
+ */
+export function contactsOf(data: ServerDashboardData, items: { id: string; segment: Segment; responseId: string }[]): Map<string, Contact> {
+  const bySegment = new Map<Segment, { seg: ServerSegmentData; cols: Cols; rowOf: Map<string, number> }>();
+  const lookup = (segment: Segment) => {
+    let l = bySegment.get(segment);
+    if (!l) {
+      const seg = data.segments[segment];
+      l = { seg, cols: columns(seg.headers), rowOf: new Map(seg.responses.map((r) => [r.id, r.rowIndex])) };
+      bySegment.set(segment, l);
+    }
+    return l;
+  };
+  return new Map(
+    items.map((i) => {
+      const { seg, cols, rowOf } = lookup(i.segment);
+      const at = rowOf.get(i.responseId);
+      const row = at === undefined ? [] : (seg.rows[at] ?? []);
+      return [i.id, { name: cell(row, cols.name), phone: cell(row, cols.phone), email: cell(row, cols.email) }];
+    }),
+  );
+}

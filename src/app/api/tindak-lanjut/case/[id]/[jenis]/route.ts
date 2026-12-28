@@ -16,7 +16,7 @@ const text = (message: string, status: number) => new Response(message, { status
 export async function GET(_request: Request, ctx: { params: Promise<{ id: string; jenis: string }> }) {
   const role = await getRole();
   if (!role) return text("Tidak diizinkan.", 401);
-  // Dokumen per case memuat nama dan No. HP responden: tidak untuk akses cabang.
+  // Dokumen per case tidak untuk akses cabang (cabang memakai dokumen paket dan Export Excel).
   if (role === "cabang") return text("Tidak diizinkan.", 403);
   const { id, jenis } = await ctx.params;
   if (!ID_PATTERN.test(id) || (jenis !== "pdf" && jenis !== "word")) return text("Permintaan tidak valid.", 400);

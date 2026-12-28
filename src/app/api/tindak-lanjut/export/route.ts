@@ -1,6 +1,8 @@
 import { getCabangStation, getRole } from "@/lib/followup/auth";
+import { contactsOf } from "@/lib/followup/candidates";
 import { buildItemsExcel } from "@/lib/followup/items-excel";
 import { readTracker } from "@/lib/followup/tracker";
+import { getDashboardData } from "@/lib/sheets";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -15,7 +17,7 @@ const text = (message: string, status: number) => new Response(message, { status
 
 /**
  * Export Excel daftar Tindak Lanjut. Browser mengirim ID case yang sedang tampil (sesuai filter di layar), server
- * mengambil isinya dari tracker lalu menyusun berkas. Semua peran menu boleh mengekspor; tanpa nama/No. HP responden.
+ * mengambil isinya dari tracker lalu menyusun berkas. Semua peran menu boleh mengekspor; memuat kontak responden.
  */
 export async function POST(request: Request) {
   const role = await getRole();
@@ -54,7 +56,7 @@ export async function POST(request: Request) {
     if (role === "cabang" && !station) return text("Tidak diizinkan.", 401);
     const items = ids.flatMap((id) => (byId.has(id) && (!station || byId.get(id)!.station === station) ? [{ ...byId.get(id)!, history: "" }] : []));
     if (items.length === 0) return text("Tidak ada case yang cocok.", 404);
-    const body = await buildItemsExcel(items);
+    const body = await buildItemsExcel(items, contactsOf(await getDashboardData(), items));
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
     return new Response(new Uint8Array(body), {
       headers: {

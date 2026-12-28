@@ -7,7 +7,7 @@
  * tidak pasti, tanda tetap "mengirim" dan tidak dikirim ulang otomatis.
  */
 import type { ServerDashboardData } from "../sheets";
-import { bacaAktifSejak, daftarEmail, jawabanEmail, susunEmail } from "./email-eskalasi";
+import { bacaAktifSejak, daftarEmail, jawabanEmail, susunEmail, waktuTidakTerbaca } from "./email-eskalasi";
 
 export const BATAS_HARIAN = 100;
 const BATAS_JALAN_MS = 20_000;
@@ -50,6 +50,8 @@ export async function kirimEskalasi(alat: Alat, barisBerubah: number): Promise<H
   try {
     const mulai = alat.now();
     const data = await alat.data();
+    const tanpaWaktu = waktuTidakTerbaca(data);
+    if (tanpaWaktu.length) console.warn(`Email eskalasi: waktu masuk ${tanpaWaktu.length} jawaban tidak terbaca, dilewati (${tanpaWaktu.slice(0, 10).join(", ")}).`);
     for (const antre of daftarEmail(data, aktifSejak)) {
       const tanda = PREFIX + "kirim:" + antre.id;
       if ((await redis("GET", tanda)) !== null) continue;

@@ -30,6 +30,15 @@ const d = data(
 assert.deepEqual(m.daftarEmail(d, aktif).map((x) => x.id), ["tanpaTeksRendah", "mitra", "baru2"], "layak, setelah aktivasi, paling lama dulu");
 assert.deepEqual(m.daftarEmail(d, null), []);
 
+// Sheet (FORMATTED_VALUE) menulis jam 07.00-16.59 WIB sebagai satu digit UTC.
+for (const t of ["2026-12-18 3:28:28", "2026-12-18 03:28:28", "2026-12-18T3:28:28", " 2026-12-18 3:28:28 "]) assert.equal(m.waktuMasuk(t), Date.parse("2026-12-18T03:28:28Z"), t);
+assert.equal(m.waktuMasuk("2026-12-18 23:17:51"), Date.parse("2026-12-18T23:17:51Z"));
+for (const t of ["", "2026-12-18", "18/12/2026 3:28:28", "2026-12-18 25:00:00", "2026-12-18 123:00:00"]) assert.ok(Number.isNaN(m.waktuMasuk(t)), t);
+const satuDigit = data([jwb("b2cPagi", "2027-01-02 3:28:28", { improve: "Toilet kotor" })], [jwb("b2bPagi", "2027-01-02 3:28:28", { improve: "Toilet kotor" })]);
+assert.deepEqual(m.daftarEmail(satuDigit, aktif), [{ id: "b2cPagi", segmen: "b2c" }, { id: "b2bPagi", segmen: "b2b" }]);
+assert.deepEqual(m.waktuTidakTerbaca(satuDigit), []);
+assert.deepEqual(m.waktuTidakTerbaca(d), ["b2c baris 2"]);
+
 /* ---------- templat ---------- */
 const polos = (h) => h.replaceAll("<wbr>", "");
 const surat = m.susunEmail(m.jawabanEmail(d, { id: "tanpaTeksRendah", segmen: "b2c" }));

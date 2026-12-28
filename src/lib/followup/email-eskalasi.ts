@@ -189,7 +189,7 @@ export function susunEmail(j: JawabanEmail): { judul: string; html: string } {
     `<div style="font-family:'Segoe UI',Arial,sans-serif;font-size:11px;color:#1f2a26;line-height:1.5">` +
     p("Kepada Yth.<br>Manajemen PT Gapura Angkasa", "", "left") +
     KOSONG +
-    p(`Berikut kami informasikan bahwa telah diterimanya keluhan/kritik/saran/rating rendah dari responden <b>CSS JOUMPA - ${jenis}:</b>`) +
+    p(`Berikut kami informasikan bahwa telah diterimanya keluhan/kritik/saran/rating rendah dari responden <b>CSS JOUMPA - ${jenis}:</b>`, "", "left") + // rata kiri: justify merenggangkan kata di HP
     KOSONG +
     tabel(
       ["Station", "Nama Customer", ...(b2b ? ["Instansi/<wbr>Perusahaan"] : []), "Kontak", "Feedback Kritik/<wbr>Saran/<wbr>Keluhan/<wbr>Rekomendasi", "CSI"],

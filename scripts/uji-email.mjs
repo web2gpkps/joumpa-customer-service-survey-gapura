@@ -64,6 +64,7 @@ assert.ok(surat.html.endsWith(".pages.dev</a>&nbsp;</p></div>"), "tidak ada apa 
 // Sapaan baru: dua baris, rata kiri, paragraf pertama; sapaan lama tidak tersisa (B2C dan B2B).
 for (const h of [surat.html, m.susunEmail(m.jawabanEmail(d, { id: "mitra", segmen: "b2b" })).html]) {
   assert.ok(h.replace(/^<div[^>]*>/, "").startsWith('<p style="margin:0;font-size:11px;text-align:left;">Kepada Yth.<br>Manajemen PT Gapura Angkasa</p>'), "sapaan");
+  assert.ok(h.includes('<p style="margin:0;font-size:11px;text-align:left;">Berikut kami informasikan'), "kalimat pembuka rata kiri");
   assert.ok(!h.includes("di Tempat") && !h.includes("Yth. Manajemen"), "sapaan lama");
 }
 const b2b = m.susunEmail(m.jawabanEmail(d, { id: "mitra", segmen: "b2b" }));
@@ -82,7 +83,7 @@ const panjang = m.susunEmail({ ...m.CONTOH, nama: "Namapanjangsekalitanpaspasi",
 assert.ok(panjang.includes(">Namapanjangs<wbr>ekalitanpasp<wbr>asi</div>") && !panjang.includes("<b>x"));
 assert.ok(panjang.isWellFormed() && polos(panjang).includes("Terimakasih🙏🙏🙏"));
 assert.ok(!/<t[hd] (?![^>]*font-size:10px)/.test(panjang) && !/<p (?![^>]*font-size:11px)/.test(panjang));
-assert.ok(!/<p (?![^>]*text-align:justify)(?![^>]*>Kepada Yth)/.test(panjang) && !/<t[hd] (?![^>]*text-align:left)/.test(panjang));
+assert.ok(!/<p (?![^>]*text-align:justify)(?![^>]*>(?:Berikut kami|Kepada Yth))/.test(panjang) && !/<t[hd] (?![^>]*text-align:left)/.test(panjang));
 // Rating rendah: satu baris per area, rata-rata semua jawaban di area itu.
 const dua = data([jwb("y", "2027-01-02 02:00:00", { scores: [2, 5, 4, 5, null, null] })]);
 dua.segments.b2c.sections = ["Area A", "Area B", "Area C"].map((title) => ({ title, statements: [{ text: "soal satu" }, { text: "soal dua" }] }));

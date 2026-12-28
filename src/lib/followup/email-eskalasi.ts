@@ -125,12 +125,12 @@ function tanggalDi(teks: string): { tulis: string; potongan: string } | null {
   return { tulis: `${String(d).padStart(2, "0")}-${BULAN[b - 1]}-${m[3]}`, potongan: m[0] };
 }
 
-/** "28-Des-2026 20:47 WIB" dari kolom "Submitted at" (UTC + 7); kosong bila tidak terbaca. */
-export function waktuWib(submittedAt: string): string {
+/** Tanggal WIB "28-Des-2026" dari kolom "Submitted at" (UTC + 7); kosong bila tidak terbaca. */
+export function tanggalWib(submittedAt: string): string {
   const ms = waktuMasuk(submittedAt);
   if (Number.isNaN(ms)) return "";
-  const [tahun, bulan, hari, jam, menit] = new Date(ms + 7 * 3_600_000).toISOString().split(/[-T:]/);
-  return `${hari}-${BULAN[Number(bulan) - 1]}-${tahun} ${jam}:${menit} WIB`;
+  const [tahun, bulan, hari] = new Date(ms + 7 * 3_600_000).toISOString().split(/[-T]/);
+  return `${hari}-${BULAN[Number(bulan) - 1]}-${tahun}`;
 }
 
 /** "XX-000, DD-Mmm-YYYY" bila terbaca; bila tidak, teks asli penumpang (tanggal tidak pernah dikarang). */
@@ -194,9 +194,9 @@ export function susunEmail(j: JawabanEmail): { judul: string; html: string } {
   const b2b = j.segmen === "b2b";
   const email = j.email && `<a href="mailto:${esc(j.email)}" style="color:#0f6b4a">${lipat(j.email)}</a>`;
   const kontak = [j.hp && lipat(j.hp), email].filter(Boolean).join("<br>") || "-";
-  const waktu = waktuWib(j.masuk);
-  // Waktu tidak dipotong di tengah; di layar sempit seluruhnya turun ke baris baru.
-  const info = [lipat(infoLayanan(j)), waktu && `<span style="white-space:nowrap">Submitted at : ${waktu}</span>`].filter(Boolean).join(" | ");
+  const tanggal = tanggalWib(j.masuk);
+  // Tanggal tidak dipotong di tengah; di layar sempit seluruhnya turun ke baris baru.
+  const info = [lipat(infoLayanan(j)), tanggal && `<span style="white-space:nowrap">${tanggal}</span>`].filter(Boolean).join(" | ");
   const komentar = j.komentar.map((t) => lipat(t).replace(/\r?\n/g, "<br>")).join("<br><br>") || "Tidak ada komentar tertulis";
   const html =
     `<div style="font-family:'Segoe UI',Arial,sans-serif;font-size:11px;color:#1f2a26;line-height:1.5">` +

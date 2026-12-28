@@ -49,7 +49,7 @@ for (const t of [
   "Tidak ada komentar tertulis",
   ">1,50</b></td>",
   "</table><p ",
-  '>Layanan: Transfer | Flight : XX 1 | <span style="white-space:nowrap">Submitted at : 02-Jan-2027 09:00 WIB</span></p>',
+  '>Layanan: Transfer | Flight : XX 1 | <span style="white-space:nowrap">02-Jan-2027</span></p>',
   "<b>Rating rendah pada pelayanan:</b>",
   ">Keberangkatan</td>",
   ">1,50</td>",
@@ -69,7 +69,7 @@ for (const h of [surat.html, m.susunEmail(m.jawabanEmail(d, { id: "mitra", segme
 }
 const b2b = m.susunEmail(m.jawabanEmail(d, { id: "mitra", segmen: "b2b" }));
 assert.match(b2b.judul, /^\[CSS JOUMPA B2B\] CGK — 5\.00$/);
-for (const t of ["CSS JOUMPA - B2B:", ">Instansi/Perusahaan</th>", ">PT Contoh</div></td>", '>Layanan: Transfer | <span style="white-space:nowrap">Submitted at : 02-Jan-2027 09:30 WIB</span></p>', "Tidak ada penilaian area layanan bernilai rendah"]) assert.ok(polos(b2b.html).includes(t), t);
+for (const t of ["CSS JOUMPA - B2B:", ">Instansi/Perusahaan</th>", ">PT Contoh</div></td>", '>Layanan: Transfer | <span style="white-space:nowrap">02-Jan-2027</span></p>', "Tidak ada penilaian area layanan bernilai rendah"]) assert.ok(polos(b2b.html).includes(t), t);
 assert.ok(!polos(b2b.html).includes("Flight :"), "B2B tanpa penerbangan");
 
 // Kontak = telepon + email; data kosong tidak meninggalkan label menggantung.
@@ -89,18 +89,18 @@ const dua = data([jwb("y", "2027-01-02 02:00:00", { scores: [2, 5, 4, 5, null, n
 dua.segments.b2c.sections = ["Area A", "Area B", "Area C"].map((title) => ({ title, statements: [{ text: "soal satu" }, { text: "soal dua" }] }));
 assert.deepEqual(m.jawabanEmail(dua, { id: "y", segmen: "b2c" }).rendah, [{ area: "Area A", nilai: 3.5 }]);
 
-/* ---------- waktu "Submitted at" (UTC di sheet, tampil WIB) ---------- */
-assert.equal(m.waktuWib("2026-12-28 13:47:47"), "28-Des-2026 20:47 WIB");
-assert.equal(m.waktuWib("2026-12-28 3:05:00"), "28-Des-2026 10:05 WIB", "jam satu digit");
-assert.equal(m.waktuWib("2026-12-28 17:00:00"), "29-Des-2026 00:00 WIB", "tanggal bergeser, jam 24 ditulis 00");
-assert.equal(m.waktuWib("2026-12-31 18:30:00"), "01-Jan-2027 01:30 WIB", "tahun bergeser");
+/* ---------- tanggal "Submitted at" (UTC di sheet, tampil tanggal WIB) ---------- */
+assert.equal(m.tanggalWib("2026-12-28 13:47:47"), "28-Des-2026");
+assert.equal(m.tanggalWib("2026-12-28 3:05:00"), "28-Des-2026", "jam satu digit");
+assert.equal(m.tanggalWib("2026-12-28 17:00:00"), "29-Des-2026", "tanggal bergeser");
+assert.equal(m.tanggalWib("2026-12-31 18:30:00"), "01-Jan-2027", "tahun bergeser");
 for (const t of ["", "-", "besok", "28/12/2026 13:47", "2026-12-28"]) {
-  assert.equal(m.waktuWib(t), "", t);
+  assert.equal(m.tanggalWib(t), "", t);
   const h = m.susunEmail({ ...m.CONTOH, masuk: t }).html;
-  assert.ok(!h.includes("Submitted at") && !h.includes("WIB") && h.includes("Layanan: "), "tanpa waktu, email tetap jadi: " + t);
+  assert.ok(!h.includes("<span") && !h.includes("| </p>") && h.includes("Layanan: "), "tanpa tanggal, email tetap jadi: " + t);
 }
 for (const segmen of ["b2c", "b2b"])
-  assert.match(m.susunEmail({ ...m.CONTOH, segmen, layanan: "", penerbangan: "" }).html, /<\/table><p [^>]*><span [^>]*>Submitted at : 01-Jan-2027 10:05 WIB<\/span><\/p>/, "tanpa info lain: waktu tetap tampil " + segmen);
+  assert.match(m.susunEmail({ ...m.CONTOH, segmen, layanan: "", penerbangan: "" }).html, /<\/table><p [^>]*><span [^>]*>01-Jan-2027<\/span><\/p>/, "tanpa info lain: tanggal tetap tampil " + segmen);
 
 /* ---------- pengiriman ---------- */
 function dunia(ids, o = {}) {

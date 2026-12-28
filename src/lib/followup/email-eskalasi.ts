@@ -112,19 +112,6 @@ export function jawabanEmail(data: ServerDashboardData, { id, segmen }: Antrean)
 }
 
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-const NAMA_BULAN: Record<string, number> = { jan: 1, feb: 2, peb: 2, mar: 3, apr: 4, may: 5, mei: 5, jun: 6, jul: 7, aug: 8, agu: 8, agt: 8, sep: 9, oct: 10, okt: 10, nov: 11, nop: 11, dec: 12, des: 12 };
-
-function tanggalDi(teks: string): { tulis: string; potongan: string } | null {
-  const huruf = teks.match(/(\d{1,2})[\s-]*([A-Za-z]{3,})\.?[\s-]*(\d{4})/);
-  const angka = teks.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
-  const m = huruf ?? angka;
-  if (!m) return null;
-  const d = Number(m[1]);
-  const b = huruf ? NAMA_BULAN[m[2].slice(0, 3).toLowerCase()] : Number(m[2]);
-  if (!b || b > 12 || d < 1 || d > 31) return null;
-  return { tulis: `${String(d).padStart(2, "0")}-${BULAN[b - 1]}-${m[3]}`, potongan: m[0] };
-}
-
 /** Tanggal WIB "28-Des-2026" dari kolom "Submitted at" (UTC + 7); kosong bila tidak terbaca. */
 export function tanggalWib(submittedAt: string): string {
   const ms = waktuMasuk(submittedAt);
@@ -133,15 +120,35 @@ export function tanggalWib(submittedAt: string): string {
   return `${hari}-${BULAN[Number(bulan) - 1]}-${tahun}`;
 }
 
-/** "XX-000, DD-Mmm-YYYY" bila terbaca; bila tidak, teks asli penumpang (tanggal tidak pernah dikarang). */
-export function rapikanPenerbangan(raw: string): string {
-  const asli = raw.replace(/\s+/g, " ").trim();
-  const tgl = tanggalDi(asli);
-  const sisa = (tgl ? asli.replace(tgl.potongan, " ") : asli).toUpperCase();
-  const kode = sisa.match(/(?<![A-Z0-9])([A-Z]{2}|\d[A-Z]|[A-Z]\d)[\s-]?(\d{2,4})(?!\d)/);
-  // Ada yang tidak terbaca (tanggal lain, penerbangan kedua, keterangan): tampilkan apa adanya.
-  if (!kode || !/^[\s,.;:/|()_–-]*$/.test(sisa.replace(kode[0], ""))) return asli || "-";
-  return [`${kode[1]}-${kode[2]}`, tgl?.tulis].filter(Boolean).join(", ");
+// Tanggal yang diketik penumpang dibuang: satu-satunya tanggal di email adalah tanggal masuk.
+const BLN = "(?:jan(?:uari|uary)?|[fp]eb(?:ruari|ruary)?|mar(?:et|ch)?|apr(?:il)?|mei|may|jun[ie]?|jul[iy]?|agu(?:stus)?|aug(?:ust)?|agt|sep(?:t(?:ember)?)?|o[ck]t(?:ober)?|no[vp](?:ember)?|de[sc](?:ember)?)(?![a-z])";
+const TANGGAL_KETIKAN = new RegExp(
+  [
+    "(?:\\b(?:senin|selasa|rabu|kamis|jum'?at|sabtu|minggu)\\b[\\s,]*)?(?:\\b(?:tanggal|tgl|date)\\b\\.?[\\s:]*)?(?:" +
+      "(?<!\\d)20\\d{2}[/.-]\\d{1,2}[/.-]\\d{1,2}(?!\\d)",
+    "(?<!\\d)\\d{1,2}\\s*[/.-]\\s*\\d{1,2}\\s*[/.-]\\s*\\d{2,4}(?!\\d)",
+    "(?<!\\d)\\d{1,2}[/.-]\\d{1,2}(?!\\d)",
+    `(?<![a-z])${BLN}[\\s.-]*20\\d{2}(?!\\d)`,
+    "(?<!\\d)\\d{1,2} \\d{1,2} 20\\d{2}(?!\\d)",
+    `(?<!\\d)\\d{1,2}(?:st|nd|rd|th)?[\\s/.-]*${BLN}(?:[\\s/.,'-]*(?:20\\d{2}|\\d{2})(?!\\d))?`,
+    `(?<![a-z])${BLN}[\\s.-]*\\d{1,2}(?!\\d)(?:[\\s,]*20\\d{2})?`,
+    "(?<![a-z0-9])(?:\\d{8}|\\d{6})(?!\\d))",
+    "\\b(?:tanggal|tgl)\\b\\.?[\\s:]*\\d{0,2}(?!\\d)",
+  ].join("|"),
+  "gi",
+);
+
+/** Nomor penerbangan saja ("XX-000", "JT-34 & JT-35"), keterangan lain dibuang; bila tidak dikenali, teks penumpang tanpa tanggalnya. */
+export function nomorPenerbangan(raw: string): string {
+  const sisa = raw
+    .replace(/\s+/g, " ")
+    .replace(TANGGAL_KETIKAN, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\(\s*\)/g, "")
+    .replace(/^[\s,.;:/|_&\p{Pd}−]+|[\s,.;:/|(_&\p{Pd}−]+$/gu, "");
+  const pola = /(?<![A-Z0-9])([A-Z]{2}|\d[A-Z]|[A-Z]\d)[\s-]?(\d{2,4})(?!\d)/g;
+  const kode = [...sisa.toUpperCase().matchAll(pola)].map((m) => `${m[1]}-${m[2]}`);
+  return kode.length ? [...new Set(kode)].join(" & ") : sisa;
 }
 
 /** Semua data responden lewat sini sebelum masuk HTML. */
@@ -174,11 +181,11 @@ const lipat = (teks: string) =>
 /** Isi kosong atau hanya tanda hubung dianggap tidak ada, supaya tidak ada label menggantung. */
 const isi = (s: string) => (/^[\s\p{Pd}−]*$/u.test(s) ? "" : s.trim());
 
-/** Baris di bawah tabel. B2C: "Layanan: … | Flight : GA-402, 12-Jan-2027"; B2B: layanan saja. */
-function infoLayanan(j: JawabanEmail): string {
+/** Baris di bawah tabel. B2C: ["Layanan: …", "Flight : GA-402"]; B2B: layanan saja. Tanggal masuk menyusul bagian terakhir. */
+function infoLayanan(j: JawabanEmail): string[] {
   const layanan = isi(j.layanan) && `Layanan: ${isi(j.layanan)}`;
-  const flight = j.segmen === "b2c" && isi(j.penerbangan) && `Flight : ${rapikanPenerbangan(j.penerbangan)}`;
-  return [layanan, flight].filter(Boolean).join(" | ");
+  const nomor = j.segmen === "b2c" ? nomorPenerbangan(isi(j.penerbangan)) : "";
+  return [layanan, nomor && `Flight : ${nomor}`].filter(Boolean);
 }
 
 /**
@@ -196,7 +203,10 @@ export function susunEmail(j: JawabanEmail): { judul: string; html: string } {
   const kontak = [j.hp && lipat(j.hp), email].filter(Boolean).join("<br>") || "-";
   const tanggal = tanggalWib(j.masuk);
   // Tanggal tidak dipotong di tengah; di layar sempit seluruhnya turun ke baris baru.
-  const info = [lipat(infoLayanan(j)), tanggal && `<span style="white-space:nowrap">${tanggal}</span>`].filter(Boolean).join(" | ");
+  const waktu = tanggal && `<span style="white-space:nowrap">${tanggal}</span>`;
+  const bagian = infoLayanan(j).map(lipat);
+  const terakhir = bagian.pop() ?? "";
+  const info = [...bagian, [terakhir, waktu].filter(Boolean).join(", ")].filter(Boolean).join(" | ");
   const komentar = j.komentar.map((t) => lipat(t).replace(/\r?\n/g, "<br>")).join("<br><br>") || "Tidak ada komentar tertulis";
   const html =
     `<div style="font-family:'Segoe UI',Arial,sans-serif;font-size:11px;color:#1f2a26;line-height:1.5">` +
@@ -243,9 +253,9 @@ export const CONTOH: JawabanEmail = {
   email: "contoh@example.com",
   instansi: "",
   layanan: "Meet & Greet (contoh)",
-  penerbangan: "XX 000 01 Januari 2027",
+  penerbangan: "XX 000 15 Januari 2027",
   csi: 2.75,
-  masuk: "2027-01-01 3:05:00",
+  masuk: "2026-12-28 3:05:00",
   komentar: ["Ini data contoh untuk uji kirim, bukan keluhan sungguhan."],
   rendah: [{ area: "Area Contoh", nilai: 2 }],
 };

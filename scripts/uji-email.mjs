@@ -49,7 +49,7 @@ for (const t of [
   "Tidak ada komentar tertulis",
   ">1,50</b></td>",
   "</table><p ",
-  '>Layanan: Transfer | Flight : XX 1 | <span style="white-space:nowrap">02-Jan-2027</span></p>',
+  '>Layanan: Transfer | Flight : XX 1, <span style="white-space:nowrap">02-Jan-2027</span></p>',
   "<b>Rating rendah pada pelayanan:</b>",
   ">Keberangkatan</td>",
   ">1,50</td>",
@@ -69,12 +69,19 @@ for (const h of [surat.html, m.susunEmail(m.jawabanEmail(d, { id: "mitra", segme
 }
 const b2b = m.susunEmail(m.jawabanEmail(d, { id: "mitra", segmen: "b2b" }));
 assert.match(b2b.judul, /^\[CSS JOUMPA B2B\] CGK — 5\.00$/);
-for (const t of ["CSS JOUMPA - B2B:", ">Instansi/Perusahaan</th>", ">PT Contoh</div></td>", '>Layanan: Transfer | <span style="white-space:nowrap">02-Jan-2027</span></p>', "Tidak ada penilaian area layanan bernilai rendah"]) assert.ok(polos(b2b.html).includes(t), t);
+for (const t of ["CSS JOUMPA - B2B:", ">Instansi/Perusahaan</th>", ">PT Contoh</div></td>", '>Layanan: Transfer, <span style="white-space:nowrap">02-Jan-2027</span></p>', "Tidak ada penilaian area layanan bernilai rendah"]) assert.ok(polos(b2b.html).includes(t), t);
 assert.ok(!polos(b2b.html).includes("Flight :"), "B2B tanpa penerbangan");
 
 // Kontak = telepon + email; data kosong tidak meninggalkan label menggantung.
 assert.match(polos(m.susunEmail(m.CONTOH).html), />0800-0000-0000<br><a href="mailto:contoh@example\.com"/);
-assert.ok(polos(m.susunEmail(m.CONTOH).html).includes("Flight : XX-000, 01-Jan-2027"));
+assert.ok(polos(m.susunEmail(m.CONTOH).html).includes('Flight : XX-000, <span style="white-space:nowrap">28-Des-2026</span></p>'));
+/* Tanggal yang diketik penumpang tidak pernah tampil; nomor penerbangan tetap. */
+for (const [raw, hasil] of [
+  ["XX 000 15 Januari 2027", "XX-000"], ["ga402/12/01/2027", "GA-402"], ["GA402 28/12/26", "GA-402"], ["GA402 28/12", "GA-402"], ["2026-12-28 GA402", "GA-402"],
+  ["GA-402, 28 Des 2026", "GA-402"], ["GA 402 28Des", "GA-402"], ["GA 402 / 28 December 2026", "GA-402"], ["GA 402 Dec 28, 2026", "GA-402"], ["QG965 (28-12-2026)", "QG-965"],
+  ["ID 6512 tgl 28", "ID-6512"], ["Senin, 28 Desember 2026 JT 34", "JT-34"], ["JT610 281226", "JT-610"], ["8B 123 28 12 2026", "8B-123"], ["JT 34 & JT 35 28/12/2026", "JT-34 & JT-35"],
+  ["GA402 delay 3 jam", "GA-402"], ["GA567/ 25 Desmeber 2026", "GA-567"], ["Qg955&Qg955", "QG-955"], ["Qg493 / 28 - 12 -2026", "QG-493"], ["19 - 12 - 2026 & QqG 211", "QqG 211"], ["Desember 2026", ""], ["17dec2026", ""], ["TRA202/17DEC2026", "TRA202"], ["IW 1937/11/11/2026", "IW-1937"], ["Garuda 402, 28/12/2026", "Garuda 402"], ["besok pagi", "besok pagi"], ["28 Desember 2026", ""], ["28/12/2026", ""], ["", ""],
+]) assert.equal(m.nomorPenerbangan(raw), hasil, raw);
 assert.match(m.susunEmail({ ...m.CONTOH, station: "", layanan: "", penerbangan: "-", csi: null, masuk: "" }).html, />-<\/div><\/td>.*<\/table><p [^>]*>&nbsp;<\/p>/);
 assert.equal(m.susunEmail({ ...m.CONTOH, station: "", csi: null }).judul, "[CSS JOUMPA B2C]");
 assert.ok(!m.susunEmail({ ...m.CONTOH, station: "A|B" }).judul.includes("|"));
@@ -97,10 +104,14 @@ assert.equal(m.tanggalWib("2026-12-31 18:30:00"), "01-Jan-2027", "tahun bergeser
 for (const t of ["", "-", "besok", "28/12/2026 13:47", "2026-12-28"]) {
   assert.equal(m.tanggalWib(t), "", t);
   const h = m.susunEmail({ ...m.CONTOH, masuk: t }).html;
-  assert.ok(!h.includes("<span") && !h.includes("| </p>") && h.includes("Layanan: "), "tanpa tanggal, email tetap jadi: " + t);
+  assert.ok(!h.includes("<span") && !h.includes(", </p>") && !/\d{4}/.test(h.match(/<\/table><p [^>]*>(.*?)<\/p>/)[1]) && h.includes("Layanan: "), "tanpa tanggal, email tetap jadi: " + t);
 }
 for (const segmen of ["b2c", "b2b"])
-  assert.match(m.susunEmail({ ...m.CONTOH, segmen, layanan: "", penerbangan: "" }).html, /<\/table><p [^>]*><span [^>]*>01-Jan-2027<\/span><\/p>/, "tanpa info lain: tanggal tetap tampil " + segmen);
+  assert.match(m.susunEmail({ ...m.CONTOH, segmen, layanan: "", penerbangan: "" }).html, /<\/table><p [^>]*><span [^>]*>28-Des-2026<\/span><\/p>/, "tanpa info lain: tanggal tetap tampil " + segmen);
+for (const o of [{}, { segmen: "b2b" }, { penerbangan: "" }, { layanan: "" }]) {
+  const baris = m.susunEmail({ ...m.CONTOH, ...o }).html.match(/<\/table><p [^>]*>(.*?)<\/p>/)[1];
+  assert.deepEqual(baris.match(/\d{2}-[A-Za-z]{3}-\d{4}/g), ["28-Des-2026"], "satu tanggal: " + baris);
+}
 
 /* ---------- pengiriman ---------- */
 function dunia(ids, o = {}) {

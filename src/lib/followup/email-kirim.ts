@@ -23,7 +23,6 @@ export interface Alat {
   data: () => Promise<ServerDashboardData>;
   fetch: typeof fetch;
   now: () => number;
-  tautan?: string;
 }
 
 export interface HasilKirim {
@@ -59,7 +58,7 @@ export async function kirimEskalasi(alat: Alat, barisBerubah: number): Promise<H
       if (alat.now() - mulai > BATAS_JALAN_MS) return { aktif: true, terkirim, catatan: "dilanjutkan putaran berikutnya" };
       const jawaban = jawabanEmail(data, antre);
       if (!jawaban) continue;
-      const surat = susunEmail(jawaban, alat.tautan);
+      const surat = susunEmail(jawaban);
       if ((await redis("SET", tanda, "mengirim", "NX")) !== "OK") continue;
       await redis("INCR", hari);
       await redis("EXPIRE", hari, 3 * 86_400);

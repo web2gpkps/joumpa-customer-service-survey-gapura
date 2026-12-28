@@ -5,7 +5,6 @@ import { runSurveySync } from "@/lib/survey-sync";
 import { kirimEskalasi } from "@/lib/followup/email-kirim";
 import { redisKetat } from "@/lib/followup/kv";
 import { getDashboardData } from "@/lib/sheets";
-import { publicOrigin } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -42,9 +41,8 @@ export async function POST(request: Request) {
   let email;
   if (r.ran) {
     try {
-      const origin = publicOrigin();
       email = await kirimEskalasi(
-        { env: process.env, redis: redisKetat(), data: getDashboardData, fetch, now: Date.now, tautan: origin ? `${origin}/tindak-lanjut` : "" },
+        { env: process.env, redis: redisKetat(), data: getDashboardData, fetch, now: Date.now },
         r.changed,
       );
     } catch (err) {

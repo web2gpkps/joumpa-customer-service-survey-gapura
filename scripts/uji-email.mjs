@@ -31,12 +31,49 @@ assert.deepEqual(m.daftarEmail(d, aktif).map((x) => x.id), ["tanpaTeksRendah", "
 assert.deepEqual(m.daftarEmail(d, null), []);
 
 /* ---------- templat ---------- */
-const surat = m.susunEmail(m.jawabanEmail(d, { id: "tanpaTeksRendah", segmen: "b2c" }), "https://x.example/tindak-lanjut");
-assert.equal(surat.judul, "[CSS JOUMPA] CGK - Eskalasi Feedback Penumpang");
-for (const t of ["JOUMPA B2C", "Tidak ada komentar tertulis", "<b>1,50</b>", "1 / 5", "2 / 5", "Keberangkatan", "Penerbangan: XX 1", "https://x.example/tindak-lanjut"]) assert.ok(surat.html.includes(t), t);
+const polos = (h) => h.replaceAll("<wbr>", "");
+const surat = m.susunEmail(m.jawabanEmail(d, { id: "tanpaTeksRendah", segmen: "b2c" }));
+assert.equal(surat.judul, "[CSS JOUMPA B2C] CGK — 1.50");
+for (const t of [
+  ">Yth. Manajemen PT Gapura Angkasa</p>",
+  ">di Tempat</p>",
+  "dari responden <b>CSS JOUMPA - B2C:</b></p>",
+  "Tidak ada komentar tertulis",
+  ">1,50</b></td>",
+  "</table><p ",
+  ">Layanan: Transfer | Flight : XX 1</p>",
+  "<b>Rating rendah pada pelayanan:</b>",
+  ">Keberangkatan</td>",
+  ">1,50</td>",
+  ">Akses Dashboard CSS JOUMPA - Akses Cabang</b>",
+  '<a href="https://css-joumpa-station-access-gapura-oneclick.pages.dev"',
+]) assert.ok(polos(surat.html).includes(t), t);
+for (const t of ["Antrean", "ramah", "Pertanyaan", " / 5", "Instansi", "Mohon dapat", "Hormat kami", "tindak-lanjut"]) assert.ok(!surat.html.includes(t), "tanpa: " + t);
 assert.ok(!surat.html.includes("<script>"), "data responden di-escape");
 assert.ok(!surat.html.includes("&amp;amp;"));
-assert.ok(m.susunEmail(m.jawabanEmail(d, { id: "mitra", segmen: "b2b" })).html.includes("Instansi: PT Contoh"));
+assert.ok(surat.html.endsWith(".pages.dev</a>&nbsp;</p></div>"), "tidak ada apa pun setelah tautan");
+
+const b2b = m.susunEmail(m.jawabanEmail(d, { id: "mitra", segmen: "b2b" }));
+assert.match(b2b.judul, /^\[CSS JOUMPA B2B\] CGK — 5\.00$/);
+for (const t of ["CSS JOUMPA - B2B:", ">Instansi/Perusahaan</th>", ">PT Contoh</div></td>", ">Layanan: Transfer</p>", "Tidak ada penilaian area layanan bernilai rendah"]) assert.ok(polos(b2b.html).includes(t), t);
+assert.ok(!polos(b2b.html).includes("Flight :"), "B2B tanpa penerbangan");
+
+// Kontak = telepon + email; data kosong tidak meninggalkan label menggantung.
+assert.match(polos(m.susunEmail(m.CONTOH).html), />0800-0000-0000<br><a href="mailto:contoh@example\.com"/);
+assert.ok(polos(m.susunEmail(m.CONTOH).html).includes("Flight : XX-000, 01-Jan-2027"));
+assert.match(m.susunEmail({ ...m.CONTOH, station: "", layanan: "", penerbangan: "-", csi: null }).html, />-<\/div><\/td>.*<\/table><p [^>]*>&nbsp;<\/p>/);
+assert.equal(m.susunEmail({ ...m.CONTOH, station: "", csi: null }).judul, "[CSS JOUMPA B2C]");
+assert.ok(!m.susunEmail({ ...m.CONTOH, station: "A|B" }).judul.includes("|"));
+// Teks panjang harus bisa patah; emoji tidak terbelah; huruf 10px di tabel, 11px di luar.
+const panjang = m.susunEmail({ ...m.CONTOH, nama: "Namapanjangsekalitanpaspasi", komentar: ["Terimakasih🙏🙏🙏", "<b>x</b>"] }).html;
+assert.ok(panjang.includes(">Namapanjangs<wbr>ekalitanpasp<wbr>asi</div>") && !panjang.includes("<b>x"));
+assert.ok(panjang.isWellFormed() && polos(panjang).includes("Terimakasih🙏🙏🙏"));
+assert.ok(!/<t[hd] (?![^>]*font-size:10px)/.test(panjang) && !/<p (?![^>]*font-size:11px)/.test(panjang));
+assert.ok(!/<p (?![^>]*text-align:justify)/.test(panjang) && !/<t[hd] (?![^>]*text-align:left)/.test(panjang));
+// Rating rendah: satu baris per area, rata-rata semua jawaban di area itu.
+const dua = data([jwb("y", "2027-01-02 02:00:00", { scores: [2, 5, 4, 5, null, null] })]);
+dua.segments.b2c.sections = ["Area A", "Area B", "Area C"].map((title) => ({ title, statements: [{ text: "soal satu" }, { text: "soal dua" }] }));
+assert.deepEqual(m.jawabanEmail(dua, { id: "y", segmen: "b2c" }).rendah, [{ area: "Area A", nilai: 3.5 }]);
 
 /* ---------- pengiriman ---------- */
 function dunia(ids, o = {}) {

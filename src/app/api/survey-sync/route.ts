@@ -2,6 +2,10 @@ import { clientIp, isGuessBlocked, recordMiss } from "@/lib/guess-limit";
 import { safeEqual } from "@/lib/session";
 import { supabaseConfigured } from "@/lib/followup/supabase-transport";
 import { runSurveySync } from "@/lib/survey-sync";
+import { kirimEskalasi } from "@/lib/followup/email-kirim";
+import { redisKetat } from "@/lib/followup/kv";
+import { getDashboardData } from "@/lib/sheets";
+import { publicOrigin } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -34,8 +38,21 @@ export async function POST(request: Request) {
     /* badan kosong = putaran otomatis */
   }
   const r = await runSurveySync({ kind, force });
+  // Email eskalasi (mati secara bawaan). Gagal mengirim tidak pernah menggagalkan sinkron.
+  let email;
+  if (r.ran) {
+    try {
+      const origin = publicOrigin();
+      email = await kirimEskalasi(
+        { env: process.env, redis: redisKetat(), data: getDashboardData, fetch, now: Date.now, tautan: origin ? `${origin}/tindak-lanjut` : "" },
+        r.changed,
+      );
+    } catch (err) {
+      console.error("Email eskalasi gagal:", err instanceof Error ? err.message : err);
+    }
+  }
   return Response.json(
-    { ran: r.ran, kind: r.kind, changed: r.changed, last: r.last, shareBackup: r.shareBackup, skipped: r.skipped, error: r.error ? "gagal, lihat sv_state.last_error" : undefined },
+    { ran: r.ran, kind: r.kind, changed: r.changed, last: r.last, shareBackup: r.shareBackup, skipped: r.skipped, email, error: r.error ? "gagal, lihat sv_state.last_error" : undefined },
     { status: r.error ? 502 : 200 },
   );
 }

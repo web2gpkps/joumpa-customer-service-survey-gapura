@@ -28,6 +28,9 @@ async function command(...args: (string | number)[]): Promise<unknown> {
   return out.result;
 }
 
+/** Perintah Redis apa adanya (melempar bila gagal), atau null bila Upstash tidak dikonfigurasi. Tanpa cadangan memori. */
+export const redisKetat = (): ((...args: (string | number)[]) => Promise<unknown>) | null => (upstash() ? command : null);
+
 /** true bila kunci berhasil dibuat (belum ada). Kunci hilang sendiri setelah ttlMs. */
 export async function setIfAbsent(key: string, value: string, ttlMs: number): Promise<boolean> {
   if (upstash()) {

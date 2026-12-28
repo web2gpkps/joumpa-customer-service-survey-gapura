@@ -48,6 +48,8 @@ export interface JawabanEmail {
   /** B2C: nomor penerbangan & tanggal, teks asli penumpang. */
   penerbangan: string;
   csi: number | null;
+  /** Kolom "Submitted at" apa adanya (UTC). */
+  masuk: string;
   /** Teks yang ditampilkan di kolom feedback. */
   komentar: string[];
   /** Satu baris per area; nilai = rata-rata jawaban responden di area itu. */
@@ -103,6 +105,7 @@ export function jawabanEmail(data: ServerDashboardData, { id, segmen }: Antrean)
     layanan: r.services.join(", "),
     penerbangan: kolom(/nomor penerbangan/i),
     csi: rata(r.scores),
+    masuk: r.submittedAt,
     komentar: [...new Set(komentar.map((t) => t.trim()).filter(Boolean))],
     rendah,
   };
@@ -120,6 +123,14 @@ function tanggalDi(teks: string): { tulis: string; potongan: string } | null {
   const b = huruf ? NAMA_BULAN[m[2].slice(0, 3).toLowerCase()] : Number(m[2]);
   if (!b || b > 12 || d < 1 || d > 31) return null;
   return { tulis: `${String(d).padStart(2, "0")}-${BULAN[b - 1]}-${m[3]}`, potongan: m[0] };
+}
+
+/** "28-Des-2026 20:47 WIB" dari kolom "Submitted at" (UTC + 7); kosong bila tidak terbaca. */
+export function waktuWib(submittedAt: string): string {
+  const ms = waktuMasuk(submittedAt);
+  if (Number.isNaN(ms)) return "";
+  const [tahun, bulan, hari, jam, menit] = new Date(ms + 7 * 3_600_000).toISOString().split(/[-T:]/);
+  return `${hari}-${BULAN[Number(bulan) - 1]}-${tahun} ${jam}:${menit} WIB`;
 }
 
 /** "XX-000, DD-Mmm-YYYY" bila terbaca; bila tidak, teks asli penumpang (tanggal tidak pernah dikarang). */
@@ -183,7 +194,9 @@ export function susunEmail(j: JawabanEmail): { judul: string; html: string } {
   const b2b = j.segmen === "b2b";
   const email = j.email && `<a href="mailto:${esc(j.email)}" style="color:#0f6b4a">${lipat(j.email)}</a>`;
   const kontak = [j.hp && lipat(j.hp), email].filter(Boolean).join("<br>") || "-";
-  const info = infoLayanan(j);
+  const waktu = waktuWib(j.masuk);
+  // Waktu tidak dipotong di tengah; di layar sempit seluruhnya turun ke baris baru.
+  const info = [lipat(infoLayanan(j)), waktu && `<span style="white-space:nowrap">Submitted at : ${waktu}</span>`].filter(Boolean).join(" | ");
   const komentar = j.komentar.map((t) => lipat(t).replace(/\r?\n/g, "<br>")).join("<br><br>") || "Tidak ada komentar tertulis";
   const html =
     `<div style="font-family:'Segoe UI',Arial,sans-serif;font-size:11px;color:#1f2a26;line-height:1.5">` +
@@ -204,7 +217,7 @@ export function susunEmail(j: JawabanEmail): { judul: string; html: string } {
       "",
       b2b ? ["12%", "16%", "18%", "19%", "26%", "9%"] : ["13%", "21%", "27%", "30%", "9%"],
     ) +
-    (info ? p(lipat(info), "color:#4a5a53;") : "") +
+    (info ? p(info, "color:#4a5a53;", "left") : "") +
     KOSONG +
     p("<b>Rating rendah pada pelayanan:</b>", "color:#0f3d2e;") +
     tabel(
@@ -232,6 +245,7 @@ export const CONTOH: JawabanEmail = {
   layanan: "Meet & Greet (contoh)",
   penerbangan: "XX 000 01 Januari 2027",
   csi: 2.75,
+  masuk: "2027-01-01 3:05:00",
   komentar: ["Ini data contoh untuk uji kirim, bukan keluhan sungguhan."],
   rendah: [{ area: "Area Contoh", nilai: 2 }],
 };

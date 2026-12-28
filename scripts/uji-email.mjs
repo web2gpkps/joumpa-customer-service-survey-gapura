@@ -49,7 +49,7 @@ for (const t of [
   "Tidak ada komentar tertulis",
   ">1,50</b></td>",
   "</table><p ",
-  ">Layanan: Transfer | Flight : XX 1</p>",
+  '>Layanan: Transfer | Flight : XX 1 | <span style="white-space:nowrap">Submitted at : 02-Jan-2027 09:00 WIB</span></p>',
   "<b>Rating rendah pada pelayanan:</b>",
   ">Keberangkatan</td>",
   ">1,50</td>",
@@ -69,13 +69,13 @@ for (const h of [surat.html, m.susunEmail(m.jawabanEmail(d, { id: "mitra", segme
 }
 const b2b = m.susunEmail(m.jawabanEmail(d, { id: "mitra", segmen: "b2b" }));
 assert.match(b2b.judul, /^\[CSS JOUMPA B2B\] CGK — 5\.00$/);
-for (const t of ["CSS JOUMPA - B2B:", ">Instansi/Perusahaan</th>", ">PT Contoh</div></td>", ">Layanan: Transfer</p>", "Tidak ada penilaian area layanan bernilai rendah"]) assert.ok(polos(b2b.html).includes(t), t);
+for (const t of ["CSS JOUMPA - B2B:", ">Instansi/Perusahaan</th>", ">PT Contoh</div></td>", '>Layanan: Transfer | <span style="white-space:nowrap">Submitted at : 02-Jan-2027 09:30 WIB</span></p>', "Tidak ada penilaian area layanan bernilai rendah"]) assert.ok(polos(b2b.html).includes(t), t);
 assert.ok(!polos(b2b.html).includes("Flight :"), "B2B tanpa penerbangan");
 
 // Kontak = telepon + email; data kosong tidak meninggalkan label menggantung.
 assert.match(polos(m.susunEmail(m.CONTOH).html), />0800-0000-0000<br><a href="mailto:contoh@example\.com"/);
 assert.ok(polos(m.susunEmail(m.CONTOH).html).includes("Flight : XX-000, 01-Jan-2027"));
-assert.match(m.susunEmail({ ...m.CONTOH, station: "", layanan: "", penerbangan: "-", csi: null }).html, />-<\/div><\/td>.*<\/table><p [^>]*>&nbsp;<\/p>/);
+assert.match(m.susunEmail({ ...m.CONTOH, station: "", layanan: "", penerbangan: "-", csi: null, masuk: "" }).html, />-<\/div><\/td>.*<\/table><p [^>]*>&nbsp;<\/p>/);
 assert.equal(m.susunEmail({ ...m.CONTOH, station: "", csi: null }).judul, "[CSS JOUMPA B2C]");
 assert.ok(!m.susunEmail({ ...m.CONTOH, station: "A|B" }).judul.includes("|"));
 // Teks panjang harus bisa patah; emoji tidak terbelah; huruf 10px di tabel, 11px di luar.
@@ -83,11 +83,24 @@ const panjang = m.susunEmail({ ...m.CONTOH, nama: "Namapanjangsekalitanpaspasi",
 assert.ok(panjang.includes(">Namapanjangs<wbr>ekalitanpasp<wbr>asi</div>") && !panjang.includes("<b>x"));
 assert.ok(panjang.isWellFormed() && polos(panjang).includes("Terimakasih🙏🙏🙏"));
 assert.ok(!/<t[hd] (?![^>]*font-size:10px)/.test(panjang) && !/<p (?![^>]*font-size:11px)/.test(panjang));
-assert.ok(!/<p (?![^>]*text-align:justify)(?![^>]*>(?:Berikut kami|Kepada Yth))/.test(panjang) && !/<t[hd] (?![^>]*text-align:left)/.test(panjang));
+assert.ok(!/<p (?![^>]*text-align:justify)(?![^>]*color:#4a5a53)(?![^>]*>(?:Berikut kami|Kepada Yth))/.test(panjang) && !/<t[hd] (?![^>]*text-align:left)/.test(panjang));
 // Rating rendah: satu baris per area, rata-rata semua jawaban di area itu.
 const dua = data([jwb("y", "2027-01-02 02:00:00", { scores: [2, 5, 4, 5, null, null] })]);
 dua.segments.b2c.sections = ["Area A", "Area B", "Area C"].map((title) => ({ title, statements: [{ text: "soal satu" }, { text: "soal dua" }] }));
 assert.deepEqual(m.jawabanEmail(dua, { id: "y", segmen: "b2c" }).rendah, [{ area: "Area A", nilai: 3.5 }]);
+
+/* ---------- waktu "Submitted at" (UTC di sheet, tampil WIB) ---------- */
+assert.equal(m.waktuWib("2026-12-28 13:47:47"), "28-Des-2026 20:47 WIB");
+assert.equal(m.waktuWib("2026-12-28 3:05:00"), "28-Des-2026 10:05 WIB", "jam satu digit");
+assert.equal(m.waktuWib("2026-12-28 17:00:00"), "29-Des-2026 00:00 WIB", "tanggal bergeser, jam 24 ditulis 00");
+assert.equal(m.waktuWib("2026-12-31 18:30:00"), "01-Jan-2027 01:30 WIB", "tahun bergeser");
+for (const t of ["", "-", "besok", "28/12/2026 13:47", "2026-12-28"]) {
+  assert.equal(m.waktuWib(t), "", t);
+  const h = m.susunEmail({ ...m.CONTOH, masuk: t }).html;
+  assert.ok(!h.includes("Submitted at") && !h.includes("WIB") && h.includes("Layanan: "), "tanpa waktu, email tetap jadi: " + t);
+}
+for (const segmen of ["b2c", "b2b"])
+  assert.match(m.susunEmail({ ...m.CONTOH, segmen, layanan: "", penerbangan: "" }).html, /<\/table><p [^>]*><span [^>]*>Submitted at : 01-Jan-2027 10:05 WIB<\/span><\/p>/, "tanpa info lain: waktu tetap tampil " + segmen);
 
 /* ---------- pengiriman ---------- */
 function dunia(ids, o = {}) {

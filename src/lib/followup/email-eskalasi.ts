@@ -120,35 +120,29 @@ export function tanggalWib(submittedAt: string): string {
   return `${hari}-${BULAN[Number(bulan) - 1]}-${tahun}`;
 }
 
-// Tanggal yang diketik penumpang dibuang: satu-satunya tanggal di email adalah tanggal masuk.
-const BLN = "(?:jan(?:uari|uary)?|[fp]eb(?:ruari|ruary)?|mar(?:et|ch)?|apr(?:il)?|mei|may|jun[ie]?|jul[iy]?|agu(?:stus)?|aug(?:ust)?|agt|sep(?:t(?:ember)?)?|o[ck]t(?:ober)?|no[vp](?:ember)?|de[sc](?:ember)?)(?![a-z])";
-const TANGGAL_KETIKAN = new RegExp(
-  [
-    "(?:\\b(?:senin|selasa|rabu|kamis|jum'?at|sabtu|minggu)\\b[\\s,]*)?(?:\\b(?:tanggal|tgl|date)\\b\\.?[\\s:]*)?(?:" +
-      "(?<!\\d)20\\d{2}[/.-]\\d{1,2}[/.-]\\d{1,2}(?!\\d)",
-    "(?<!\\d)\\d{1,2}\\s*[/.-]\\s*\\d{1,2}\\s*[/.-]\\s*\\d{2,4}(?!\\d)",
-    "(?<!\\d)\\d{1,2}[/.-]\\d{1,2}(?!\\d)",
-    `(?<![a-z])${BLN}[\\s.-]*20\\d{2}(?!\\d)`,
-    "(?<!\\d)\\d{1,2} \\d{1,2} 20\\d{2}(?!\\d)",
-    `(?<!\\d)\\d{1,2}(?:st|nd|rd|th)?[\\s/.-]*${BLN}(?:[\\s/.,'-]*(?:20\\d{2}|\\d{2})(?!\\d))?`,
-    `(?<![a-z])${BLN}[\\s.-]*\\d{1,2}(?!\\d)(?:[\\s,]*20\\d{2})?`,
-    "(?<![a-z0-9])(?:\\d{8}|\\d{6})(?!\\d))",
-    "\\b(?:tanggal|tgl)\\b\\.?[\\s:]*\\d{0,2}(?!\\d)",
-  ].join("|"),
-  "gi",
-);
+// Kolom isian penumpang tidak pernah disalin mentah: hanya yang berbentuk nomor penerbangan yang tampil,
+// sehingga tanggal ketikan (apa pun ejaannya) tidak ikut. Satu-satunya tanggal di email adalah tanggal masuk.
+const MASKAPAI =
+  "GA|QG|JT|ID|IU|IW|IP|IN|IL|SJ|8B|QZ|AK|FD|D7|OD|FY|MH|SQ|TR|3K|JQ|VJ|VN|TG|PR|5J|CX|HX|CZ|CA|MU|MF|HU|NH|JL|KE|OZ|7C|BR|CI|EK|EY|QR|SV|TK|WY|GF|KL|LH|AF|BA|QF|UA|DL|SU|UL|AI|6E|BI|FS|RI|WG|KS|HT|GT|ZE|T7";
+const KODE = new RegExp(`(?<![A-Z0-9])(${MASKAPAI})[\\s.-]{0,3}(\\d{2,4})(?!\\d)`, "g");
+const BLN = "(?:JAN|[FP]EB|MAR|APR|MEI|MAY|JUN|JUL|AGU|AUG|AGT|SEP|O[CK]|N[OE][VPB]|DE[SC])";
+/** Sesudah angka 1-31: nama bulan atau "/12/2026", artinya angka itu tanggal, bukan nomor penerbangan. */
+const SISA_TANGGAL = new RegExp(`^(?:\\s*[/.,\\p{Pd}]?\\s*${BLN}|\\s*[/.,\\p{Pd}]\\s*(?:0?[1-9]|1[0-2])\\s*[/.,\\p{Pd}]\\s*(?:20)?\\d\\d(?!\\d))`, "u");
 
-/** Nomor penerbangan saja ("XX-000", "JT-34 & JT-35"), keterangan lain dibuang; bila tidak dikenali, teks penumpang tanpa tanggalnya. */
+/** "XX-000" atau "JT-34 & JT-35"; kode tak dikenal tampil seperti diketik ("G607"); selain itu kosong. */
 export function nomorPenerbangan(raw: string): string {
-  const sisa = raw
-    .replace(/\s+/g, " ")
-    .replace(TANGGAL_KETIKAN, " ")
-    .replace(/\s+/g, " ")
-    .replace(/\(\s*\)/g, "")
-    .replace(/^[\s,.;:/|_&\p{Pd}−]+|[\s,.;:/|(_&\p{Pd}−]+$/gu, "");
-  const pola = /(?<![A-Z0-9])([A-Z]{2}|\d[A-Z]|[A-Z]\d)[\s-]?(\d{2,4})(?!\d)/g;
-  const kode = [...sisa.toUpperCase().matchAll(pola)].map((m) => `${m[1]}-${m[2]}`);
-  return kode.length ? [...new Set(kode)].join(" & ") : sisa;
+  const teks = raw.replace(/\s+/g, " ").trim();
+  const besar = teks.toUpperCase();
+  const kode = [...besar.matchAll(KODE)].flatMap((m) => {
+    const sesudah = besar.slice(m.index + m[0].length);
+    // Huruf menempel sesudah angka = kode booking, bukan nomor penerbangan.
+    if (/^[A-Z]/.test(sesudah) || (Number(m[2]) <= 31 && SISA_TANGGAL.test(sesudah))) return [];
+    return [`${m[1]}-${m[2]}`];
+  });
+  if (kode.length) return [...new Set(kode)].join(" & ");
+  // Angka 3-4 digit (bukan tahun), dengan huruf di depannya bila ada.
+  const lain = teks.match(/(?<![A-Za-z0-9])(?:[A-Za-z]{1,3}\d?[\s-]?)??(?!20[2-3]\d)\d{3,4}(?![A-Za-z0-9])/);
+  return lain ? lain[0] : "";
 }
 
 /** Semua data responden lewat sini sebelum masuk HTML. */
@@ -253,7 +247,7 @@ export const CONTOH: JawabanEmail = {
   email: "contoh@example.com",
   instansi: "",
   layanan: "Meet & Greet (contoh)",
-  penerbangan: "XX 000 15 Januari 2027",
+  penerbangan: "GA 000 15 Januari 2027",
   csi: 2.75,
   masuk: "2026-12-28 3:05:00",
   komentar: ["Ini data contoh untuk uji kirim, bukan keluhan sungguhan."],

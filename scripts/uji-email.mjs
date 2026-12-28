@@ -13,7 +13,7 @@ const AKTIF = "2027-01-02T08:00:00+07:00"; // = 01:00 UTC
 const aktif = m.bacaAktifSejak(AKTIF);
 
 const jwb = (id, submittedAt, o = {}) => ({ id, submittedAt, rowIndex: 0, station: "CGK", institution: o.institution ?? "", services: ["Transfer"], scores: o.scores ?? [5, 5], comments: { best: o.best ?? "", improve: o.improve ?? "", suggestion: "" } });
-const segmen = (responses) => ({ responses, rows: [["<script>alert(1)</script>", "08x", "XX 1"]], headers: ["1. Nama penumpang:", "2. Nomor HP penumpang (No. HP):", "5. Nomor penerbangan & Tanggal:"], sections: [{ title: "Keberangkatan", statements: [{ text: "Antrean" }, { text: "Petugas &amp; ramah" }] }] });
+const segmen = (responses) => ({ responses, rows: [["<script>alert(1)</script>", "08x", "GA 402 1 Januari 2027"]], headers: ["1. Nama penumpang:", "2. Nomor HP penumpang (No. HP):", "5. Nomor penerbangan & Tanggal:"], sections: [{ title: "Keberangkatan", statements: [{ text: "Antrean" }, { text: "Petugas &amp; ramah" }] }] });
 const data = (b2c, b2b = []) => ({ segments: { b2c: segmen(b2c), b2b: segmen(b2b) } });
 const d = data(
   [
@@ -49,7 +49,7 @@ for (const t of [
   "Tidak ada komentar tertulis",
   ">1,50</b></td>",
   "</table><p ",
-  '>Layanan: Transfer | Flight : XX 1, <span style="white-space:nowrap">02-Jan-2027</span></p>',
+  '>Layanan: Transfer | Flight : GA-402, <span style="white-space:nowrap">02-Jan-2027</span></p>',
   "<b>Rating rendah pada pelayanan:</b>",
   ">Keberangkatan</td>",
   ">1,50</td>",
@@ -74,13 +74,14 @@ assert.ok(!polos(b2b.html).includes("Flight :"), "B2B tanpa penerbangan");
 
 // Kontak = telepon + email; data kosong tidak meninggalkan label menggantung.
 assert.match(polos(m.susunEmail(m.CONTOH).html), />0800-0000-0000<br><a href="mailto:contoh@example\.com"/);
-assert.ok(polos(m.susunEmail(m.CONTOH).html).includes('Flight : XX-000, <span style="white-space:nowrap">28-Des-2026</span></p>'));
+assert.ok(polos(m.susunEmail(m.CONTOH).html).includes('Flight : GA-000, <span style="white-space:nowrap">28-Des-2026</span></p>'));
 /* Tanggal yang diketik penumpang tidak pernah tampil; nomor penerbangan tetap. */
 for (const [raw, hasil] of [
-  ["XX 000 15 Januari 2027", "XX-000"], ["ga402/12/01/2027", "GA-402"], ["GA402 28/12/26", "GA-402"], ["GA402 28/12", "GA-402"], ["2026-12-28 GA402", "GA-402"],
-  ["GA-402, 28 Des 2026", "GA-402"], ["GA 402 28Des", "GA-402"], ["GA 402 / 28 December 2026", "GA-402"], ["GA 402 Dec 28, 2026", "GA-402"], ["QG965 (28-12-2026)", "QG-965"],
-  ["ID 6512 tgl 28", "ID-6512"], ["Senin, 28 Desember 2026 JT 34", "JT-34"], ["JT610 281226", "JT-610"], ["8B 123 28 12 2026", "8B-123"], ["JT 34 & JT 35 28/12/2026", "JT-34 & JT-35"],
-  ["GA402 delay 3 jam", "GA-402"], ["GA567/ 25 Desmeber 2026", "GA-567"], ["Qg955&Qg955", "QG-955"], ["Qg493 / 28 - 12 -2026", "QG-493"], ["19 - 12 - 2026 & QqG 211", "QqG 211"], ["Desember 2026", ""], ["17dec2026", ""], ["TRA202/17DEC2026", "TRA202"], ["IW 1937/11/11/2026", "IW-1937"], ["Garuda 402, 28/12/2026", "Garuda 402"], ["besok pagi", "besok pagi"], ["28 Desember 2026", ""], ["28/12/2026", ""], ["", ""],
+  ["XX 000 15 Januari 2027", "XX 000"], ["ga402/12/01/2027", "GA-402"], ["GA402 28/12", "GA-402"], ["2026-12-28 GA402", "GA-402"], ["GA-402, 28 Des 2026", "GA-402"], ["GA 402 Dec 28, 2026", "GA-402"],
+  ["ID 6512 tgl 28", "ID-6512"], ["JT610 281226", "JT-610"], ["8B 123 28 12 2026", "8B-123"], ["JT 34 & JT 35 28/12/2026", "JT-34 & JT-35"], ["Qg955&Qg955", "QG-955"], ["GA402 delay 3 jam", "GA-402"], ["GA 402 at 10:30", "GA-402"],
+  ["JT 80/30 november 2026", "JT-80"], ["JT81/04Dec", "JT-81"], ["JT80/14Dec", "JT-80"], ["JT34/28/12/2026", "JT-34"], ["QG 81.28.12.2026", "QG-81"], ["GA 611/Nov 7th 2026", "GA-611"], ["QG 965 th 2026", "QG-965"], ["IW 1937/11/11/2026", "IW-1937"],
+  ["GA 5 november 2026", ""], ["GA 28/12/2026", ""], ["GA 12 Nobember 2026", ""], ["SM95WK", ""], ["QH96RJ/SEQ#106", "106"], ["CG21XZ", ""], ["Flight no 402", "no 402"], ["8B - 251", "8B-251"], ["HT80 23 Nov 2026", "HT-80"], ["FS920 / 17 Desember 2026", "FS-920"], ["G607", "G607"], ["Q6333", "Q6333"], ["R1250 / 02 DESEMBER", "R1250"], ["Garuda 402, 28/12/2026", "402"],
+  ["20,10,2026", ""], ["21ocr26", ""], ["23Nevember", ""], ["12 Nobember 2026", ""], ["28–12–2026", ""], ["2026 12 28", ""], ["28 Disember 2026", ""], ["28 desember tahun 2026", ""], ["28DEC26/28 Desember 2026", ""], ["di 28 Desmber 2026", ""], ["DES26", ""], ["besok pagi", ""], ["", ""],
 ]) assert.equal(m.nomorPenerbangan(raw), hasil, raw);
 assert.match(m.susunEmail({ ...m.CONTOH, station: "", layanan: "", penerbangan: "-", csi: null, masuk: "" }).html, />-<\/div><\/td>.*<\/table><p [^>]*>&nbsp;<\/p>/);
 assert.equal(m.susunEmail({ ...m.CONTOH, station: "", csi: null }).judul, "[CSS JOUMPA B2C]");

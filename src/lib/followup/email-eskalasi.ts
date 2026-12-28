@@ -123,26 +123,39 @@ export function tanggalWib(submittedAt: string): string {
 // Kolom isian penumpang tidak pernah disalin mentah: hanya yang berbentuk nomor penerbangan yang tampil,
 // sehingga tanggal ketikan (apa pun ejaannya) tidak ikut. Satu-satunya tanggal di email adalah tanggal masuk.
 const MASKAPAI =
-  "GA|QG|JT|ID|IU|IW|IP|IN|IL|SJ|8B|QZ|AK|FD|D7|OD|FY|MH|SQ|TR|3K|JQ|VJ|VN|TG|PR|5J|CX|HX|CZ|CA|MU|MF|HU|NH|JL|KE|OZ|7C|BR|CI|EK|EY|QR|SV|TK|WY|GF|KL|LH|AF|BA|QF|UA|DL|SU|UL|AI|6E|BI|FS|RI|WG|KS|HT|GT|ZE|T7";
+  "GA|QG|JT|ID|IU|IW|IP|IN|IL|SJ|8B|QZ|AK|FD|D7|OD|FY|MH|SQ|TR|3K|JQ|VJ|VN|TG|PR|5J|CX|HX|CZ|CA|MU|MF|HU|NH|JL|KE|OZ|7C|BR|CI|EK|EY|QR|SV|TK|WY|GF|KL|LH|AF|BA|QF|UA|DL|SU|UL|AI|6E|BI|FS|RI|WG|KS|HT|GT|ZE|T7|3U";
 const KODE = new RegExp(`(?<![A-Z0-9])(${MASKAPAI})[\\s.-]{0,3}(\\d{2,4})(?!\\d)`, "g");
-const BLN = "(?:JAN|[FP]EB|MAR|APR|MEI|MAY|JUN|JUL|AGU|AUG|AGT|SEP|O[CK]|N[OE][VPB]|DE[SC])";
+const BLN = "(?:JAN|[FP]EB|MAR|APR|MEI|MAY|JUN|JUL|AGU|AUG|AGT|SEP|O[CK]|N[OE][VPB]|DE[SC]|DSE)";
 /** Sesudah angka 1-31: nama bulan atau "/12/2026", artinya angka itu tanggal, bukan nomor penerbangan. */
-const SISA_TANGGAL = new RegExp(`^(?:\\s*[/.,\\p{Pd}]?\\s*${BLN}|\\s*[/.,\\p{Pd}]\\s*(?:0?[1-9]|1[0-2])\\s*[/.,\\p{Pd}]\\s*(?:20)?\\d\\d(?!\\d))`, "u");
+const SISA_TANGGAL = new RegExp(`^(?:\\s*[/.,\\p{Pd}]?\\s*${BLN}|\\s*[/.,\\p{Pd}]\\s*(?:0?[1-9]|1[0-2])\\s*[/.,\\p{Pd}]\\s*(?:20)?\\d\\d(?!\\d)|\\s+(?:0?[1-9]|1[0-2])\\s+20\\d\\d(?!\\d))`, "u");
 
-/** "XX-000" atau "JT-34 & JT-35"; kode tak dikenal tampil seperti diketik ("G607"); selain itu kosong. */
-export function nomorPenerbangan(raw: string): string {
-  const teks = raw.replace(/\s+/g, " ").trim();
-  const besar = teks.toUpperCase();
+/** Kode maskapai dikenal + nomor, sebagai "XX-000"; kode booking dan tanggal dilewati. */
+function kodeDikenal(raw: string): string {
+  const besar = raw.replace(/\s+/g, " ").trim().toUpperCase();
   const kode = [...besar.matchAll(KODE)].flatMap((m) => {
     const sesudah = besar.slice(m.index + m[0].length);
     // Huruf menempel sesudah angka = kode booking, bukan nomor penerbangan.
     if (/^[A-Z]/.test(sesudah) || (Number(m[2]) <= 31 && SISA_TANGGAL.test(sesudah))) return [];
     return [`${m[1]}-${m[2]}`];
   });
-  if (kode.length) return [...new Set(kode)].join(" & ");
+  return [...new Set(kode)].join(" & ");
+}
+
+/** Sebelum angka tanpa kode maskapai: nomor urut (SEQ, #), jam, tahun, atau tanggal; bukan nomor penerbangan. */
+const BUKAN_FLIGHT = new RegExp(`(?:#|\\b(?:SEQ|JAM|PKL|PUKUL|TH|TAHUN|TGL|TANGGAL)|${BLN}[A-Z]*)[\\s/.,:\\p{Pd}]*$`, "iu");
+
+/** "XX-000" atau "JT-34 & JT-35"; kode tak dikenal tampil seperti diketik ("G607"); selain itu kosong. */
+export function nomorPenerbangan(raw: string): string {
+  const kode = kodeDikenal(raw);
+  if (kode) return kode;
+  const teks = raw.replace(/\s+/g, " ").trim();
   // Angka 3-4 digit (bukan tahun), dengan huruf di depannya bila ada.
-  const lain = teks.match(/(?<![A-Za-z0-9])(?:[A-Za-z]{1,3}\d?[\s-]?)??(?!20[2-3]\d)\d{3,4}(?![A-Za-z0-9])/);
-  return lain ? lain[0] : "";
+  for (const m of teks.matchAll(/(?<![A-Za-z0-9])(?:(?:[A-Za-z]{1,3}\d?|\d[A-Za-z])[\s-]?)??\d{3,4}(?![A-Za-z0-9])/g)) {
+    const [awalan] = /^\D*/.exec(m[0]) ?? [""];
+    if (/20[2-3]\d$/.test(m[0]) || BUKAN_FLIGHT.test(teks.slice(0, m.index) + awalan)) continue;
+    return m[0];
+  }
+  return "";
 }
 
 /** Semua data responden lewat sini sebelum masuk HTML. */

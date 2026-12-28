@@ -44,8 +44,7 @@ const polos = (h) => h.replaceAll("<wbr>", "");
 const surat = m.susunEmail(m.jawabanEmail(d, { id: "tanpaTeksRendah", segmen: "b2c" }));
 assert.equal(surat.judul, "[CSS JOUMPA B2C] CGK — 1.50");
 for (const t of [
-  ">Yth. Manajemen PT Gapura Angkasa</p>",
-  ">di Tempat</p>",
+  '<p style="margin:0;font-size:11px;text-align:left;">Kepada Yth.<br>Manajemen PT Gapura Angkasa</p>',
   "dari responden <b>CSS JOUMPA - B2C:</b></p>",
   "Tidak ada komentar tertulis",
   ">1,50</b></td>",
@@ -62,6 +61,11 @@ assert.ok(!surat.html.includes("<script>"), "data responden di-escape");
 assert.ok(!surat.html.includes("&amp;amp;"));
 assert.ok(surat.html.endsWith(".pages.dev</a>&nbsp;</p></div>"), "tidak ada apa pun setelah tautan");
 
+// Sapaan baru: dua baris, rata kiri, paragraf pertama; sapaan lama tidak tersisa (B2C dan B2B).
+for (const h of [surat.html, m.susunEmail(m.jawabanEmail(d, { id: "mitra", segmen: "b2b" })).html]) {
+  assert.ok(h.replace(/^<div[^>]*>/, "").startsWith('<p style="margin:0;font-size:11px;text-align:left;">Kepada Yth.<br>Manajemen PT Gapura Angkasa</p>'), "sapaan");
+  assert.ok(!h.includes("di Tempat") && !h.includes("Yth. Manajemen"), "sapaan lama");
+}
 const b2b = m.susunEmail(m.jawabanEmail(d, { id: "mitra", segmen: "b2b" }));
 assert.match(b2b.judul, /^\[CSS JOUMPA B2B\] CGK — 5\.00$/);
 for (const t of ["CSS JOUMPA - B2B:", ">Instansi/Perusahaan</th>", ">PT Contoh</div></td>", ">Layanan: Transfer</p>", "Tidak ada penilaian area layanan bernilai rendah"]) assert.ok(polos(b2b.html).includes(t), t);
@@ -78,7 +82,7 @@ const panjang = m.susunEmail({ ...m.CONTOH, nama: "Namapanjangsekalitanpaspasi",
 assert.ok(panjang.includes(">Namapanjangs<wbr>ekalitanpasp<wbr>asi</div>") && !panjang.includes("<b>x"));
 assert.ok(panjang.isWellFormed() && polos(panjang).includes("Terimakasih🙏🙏🙏"));
 assert.ok(!/<t[hd] (?![^>]*font-size:10px)/.test(panjang) && !/<p (?![^>]*font-size:11px)/.test(panjang));
-assert.ok(!/<p (?![^>]*text-align:justify)/.test(panjang) && !/<t[hd] (?![^>]*text-align:left)/.test(panjang));
+assert.ok(!/<p (?![^>]*text-align:justify)(?![^>]*>Kepada Yth)/.test(panjang) && !/<t[hd] (?![^>]*text-align:left)/.test(panjang));
 // Rating rendah: satu baris per area, rata-rata semua jawaban di area itu.
 const dua = data([jwb("y", "2027-01-02 02:00:00", { scores: [2, 5, 4, 5, null, null] })]);
 dua.segments.b2c.sections = ["Area A", "Area B", "Area C"].map((title) => ({ title, statements: [{ text: "soal satu" }, { text: "soal dua" }] }));

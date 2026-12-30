@@ -8,6 +8,7 @@ import type { FollowupItem, Status } from "@/lib/followup/types";
 import { compressEvidence } from "@/lib/followup/evidence-compress";
 import { EVIDENCE_RAW_MAX_BYTES, EVIDENCE_TITLE_MAX, PACKAGE_EVIDENCE_EXTS, PACKAGE_EVIDENCE_FILE_BYTES, PACKAGE_EVIDENCE_MAX_FILES, PACKAGE_EVIDENCE_TOTAL_BYTES, extOf, formatBytes } from "@/lib/followup/evidence-shared";
 import { formatDate } from "@/lib/format";
+import { EvidenceHint, StagedEvidence, useEvidencePaste } from "./EvidenceStaged";
 import { ProgressStrip, packageState } from "./PackageParts";
 import { PRIORITY_TONE, STATUS_TONE } from "./shared";
 
@@ -78,6 +79,52 @@ export function PackageDrawer({
     if (evidence.some((e) => !e.title.trim())) return "Isi keterangan untuk setiap evidence.";
     return "";
   })();
+
+  /** Pilih, tempel, dan ganti berkas lewat satu jalur; jenis, ukuran akhir, dan jumlah diperiksa `evidenceProblem`. */
+  const prepareFiles = async (files: File[]) => {
+    setMsg(null);
+    setCompressing(true);
+    const picked: { file: File; title: string; note?: string }[] = [];
+    const skipped: string[] = [];
+    try {
+      for (const f of files) {
+        if (f.size > EVIDENCE_RAW_MAX_BYTES) {
+          skipped.push(`${f.name} melebihi ${formatBytes(EVIDENCE_RAW_MAX_BYTES)}`);
+          continue;
+        }
+        // Foto dan Word/Excel/PPT bergambar dikecilkan di browser sebelum dikirim (tetap tajam).
+        const packed = await compressEvidence(f);
+        picked.push({
+          file: packed.file,
+          title: packed.file.name.replace(/\.[^.]+$/, "").slice(0, EVIDENCE_TITLE_MAX),
+          note: packed.changed ? `Dikecilkan dari ${formatBytes(packed.originalSize)}` : undefined,
+        });
+      }
+    } finally {
+      setCompressing(false);
+    }
+    if (skipped.length) setMsg({ tone: "err", text: `Dilewati: ${skipped.join("; ")}.` });
+    return picked;
+  };
+
+  const addFiles = async (files: File[]) => {
+    const picked = await prepareFiles(files);
+    setEvidence((cur) => [...cur, ...picked].slice(0, PACKAGE_EVIDENCE_MAX_FILES + 2));
+  };
+
+  /** Berkas lama tetap bila penggantinya ditolak; keterangan yang sudah diubah pengguna tetap dipakai. */
+  const replaceFile = async (i: number, file: File) => {
+    const [next] = await prepareFiles([file]);
+    if (!next) return;
+    setEvidence((cur) => cur.map((x, k) => (k !== i ? x : { ...next, title: x.title === x.file.name.replace(/\.[^.]+$/, "").slice(0, EVIDENCE_TITLE_MAX) ? next.title : x.title })));
+  };
+
+  const evidenceBox = useRef<HTMLDivElement>(null);
+  useEvidencePaste(evidenceBox, (files) => {
+    if (busy) return;
+    if (compressing) setMsg({ tone: "err", text: "Berkas sebelumnya masih disiapkan. Tempel lagi sebentar." });
+    else addFiles(files);
+  });
 
   const inputReady = remStatus !== "" && remarks.trim().length > 0;
 
@@ -192,66 +239,58 @@ export function PackageDrawer({
                 </label>
               </div>
 
-              <div className="mt-4 border-t border-line pt-3">
-                <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-line-strong bg-card px-3 text-sm font-semibold text-ink hover:border-ink-2">
-                  <Paperclip aria-hidden className="size-4" /> Lampirkan evidence (opsional)
-                  <input
-                    type="file"
-                    multiple
-                    className="sr-only"
-                    accept={EVIDENCE_ACCEPT}
-                    onChange={async (e) => {
-                      const chosen = [...(e.target.files ?? [])];
-                      e.target.value = "";
-                      setMsg(null);
-                      setCompressing(true);
-                      const picked: { file: File; title: string; note?: string }[] = [];
-                      const skipped: string[] = [];
-                      try {
-                        for (const f of chosen) {
-                          if (f.size > EVIDENCE_RAW_MAX_BYTES) {
-                            skipped.push(`${f.name} melebihi ${formatBytes(EVIDENCE_RAW_MAX_BYTES)}`);
-                            continue;
-                          }
-                          // Foto dan Word/Excel/PPT bergambar dikecilkan di browser sebelum dikirim (tetap tajam).
-                          const packed = await compressEvidence(f);
-                          picked.push({
-                            file: packed.file,
-                            title: packed.file.name.replace(/\.[^.]+$/, "").slice(0, EVIDENCE_TITLE_MAX),
-                            note: packed.changed ? `Dikecilkan dari ${formatBytes(packed.originalSize)}` : undefined,
-                          });
-                        }
-                      } finally {
-                        setCompressing(false);
-                      }
-                      setEvidence((cur) => [...cur, ...picked].slice(0, PACKAGE_EVIDENCE_MAX_FILES + 2));
-                      if (skipped.length) setMsg({ tone: "err", text: `Dilewati: ${skipped.join("; ")}.` });
-                    }}
-                  />
-                </label>
-                <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-muted">
-                  <li>
-                    Bisa foto (JPG, PNG, GIF, WEBP, HEIC), PDF, Word (.docx), Excel (.xlsx), atau PowerPoint (.pptx). Foto dan dokumen bergambar dikecilkan otomatis (tetap tajam).
-                  </li>
-                  <li>
-                    Maksimal <span className="num font-semibold text-ink-2">{PACKAGE_EVIDENCE_MAX_FILES}</span> berkas, tiap berkas maksimal <span className="num font-semibold text-ink-2">{formatBytes(PACKAGE_EVIDENCE_FILE_BYTES)}</span>, total maksimal <span className="num font-semibold text-ink-2">{formatBytes(PACKAGE_EVIDENCE_TOTAL_BYTES).replace(".", ",")}</span>.
-                  </li>
-                </ul>
-                {evidence.length > 0 && (
-                  <ul className="mt-2 space-y-2">
-                    {evidence.map((e, i) => (
-                      <li key={`${e.file.name}${i}`} className="flex items-center gap-2">
-                        <input aria-label={`Keterangan evidence ${e.file.name}`} placeholder="Jelaskan evidence ini" value={e.title} maxLength={EVIDENCE_TITLE_MAX} onChange={(ev) => setEvidence((cur) => cur.map((x, k) => (k === i ? { ...x, title: ev.target.value } : x)))} className="min-h-9 min-w-0 flex-1 rounded-lg border border-line-strong bg-card px-3 text-sm" />
-                        <span className="shrink-0 text-xs text-muted" title={e.note}>{formatBytes(e.file.size)}{e.note ? " ↓" : ""}</span>
-                        <button aria-label={`Buang ${e.file.name}`} onClick={() => setEvidence((cur) => cur.filter((_, k) => k !== i))} className="grid size-9 shrink-0 place-items-center rounded-lg border border-line-strong hover:border-ink-2">
-                          <X aria-hidden className="size-3.5" />
-                        </button>
-                      </li>
-                    ))}
+              <div className="mt-4 border-t border-line pt-4">
+                <div ref={evidenceBox} className="rounded-lg border border-line-strong bg-sunken px-4 pb-4 focus-within:border-brand hover:border-brand">
+                  <label className="flex min-h-20 cursor-pointer items-center gap-3 py-3 text-ink-2">
+                    <Paperclip aria-hidden className="size-5 shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold">Lampirkan evidence (opsional)</span>
+                      <span className="mt-0.5 block text-xs text-muted">
+                        <EvidenceHint />
+                      </span>
+                    </span>
+                    <input
+                      type="file"
+                      multiple
+                      className="sr-only"
+                      accept={EVIDENCE_ACCEPT}
+                      onChange={(e) => {
+                        const chosen = [...(e.target.files ?? [])];
+                        e.target.value = "";
+                        addFiles(chosen);
+                      }}
+                    />
+                  </label>
+                  <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted">
+                    <li>
+                      Bisa foto (JPG, PNG, GIF, WEBP, HEIC), PDF, Word (.docx), Excel (.xlsx), atau PowerPoint (.pptx). Foto dan dokumen bergambar dikecilkan otomatis (tetap tajam).
+                    </li>
+                    <li>
+                      Maksimal <span className="num font-semibold text-ink-2">{PACKAGE_EVIDENCE_MAX_FILES}</span> berkas, tiap berkas maksimal <span className="num font-semibold text-ink-2">{formatBytes(PACKAGE_EVIDENCE_FILE_BYTES)}</span>, total maksimal <span className="num font-semibold text-ink-2">{formatBytes(PACKAGE_EVIDENCE_TOTAL_BYTES).replace(".", ",")}</span>.
+                    </li>
                   </ul>
-                )}
-                {compressing && <p role="status" className="mt-2 text-xs font-semibold text-ink-2">Menyiapkan berkas…</p>}
-                {evidenceProblem && <p role="alert" className="mt-2 text-xs font-semibold text-crit">{evidenceProblem}</p>}
+                  {evidence.length > 0 && (
+                    <ul className="mt-3 space-y-3">
+                      {evidence.map((e, i) => (
+                        <StagedEvidence
+                          key={`${e.file.name}${i}`}
+                          file={e.file}
+                          title={e.title}
+                          note={e.note}
+                          disabled={busy}
+                          accept={EVIDENCE_ACCEPT}
+                          titleLabel={`Keterangan evidence ${e.file.name}`}
+                          placeholder="Jelaskan evidence ini"
+                          onTitle={(title) => setEvidence((cur) => cur.map((x, k) => (k === i ? { ...x, title } : x)))}
+                          onReplace={(file) => replaceFile(i, file)}
+                          onRemove={() => setEvidence((cur) => cur.filter((_, k) => k !== i))}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                  {compressing && <p role="status" className="mt-2 text-xs font-semibold text-ink-2">Menyiapkan berkas…</p>}
+                  {evidenceProblem && <p role="alert" className="mt-2 text-xs font-semibold text-crit">{evidenceProblem}</p>}
+                </div>
               </div>
 
               <div className="mt-4 border-t border-line pt-3">

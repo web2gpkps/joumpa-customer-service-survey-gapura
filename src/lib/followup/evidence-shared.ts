@@ -38,6 +38,11 @@ export const EVIDENCE_ACCEPT: string = ALL_EVIDENCE_EXTS.map((e) => `.${e}`).joi
 /** Daftar jenis untuk petunjuk dan pesan penolakan. */
 export const EVIDENCE_TYPES_TEXT = "foto (JPG, PNG, GIF, WEBP, HEIC), PDF, Word (.docx), Excel (.xlsx), atau PowerPoint (.pptx)";
 
+/** Sama, untuk evidence paket (`PACKAGE_EVIDENCE_EXTS`). */
+export const PACKAGE_EVIDENCE_TYPES_TEXT = EVIDENCE_TYPES_TEXT;
+
+export const unsupportedText = (name: string, types: string): string => `${name}: jenis berkas tidak didukung. Gunakan ${types}.`;
+
 export const formatBytes = (n: number): string =>
   n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${Number((n / 1024 / 1024).toFixed(1))} MB`;
 
@@ -55,7 +60,7 @@ export function evidenceFileName(parts: { id: string; date: string; station: str
 
 /** Alasan sebuah berkas ditolak sebelum dikecilkan, atau null bila boleh. Server memeriksa ulang jenis, isi, dan ukurannya. */
 export function evidenceRefusal(file: { name: string; size: number }): string | null {
-  if (!groupOfExt(extOf(file.name))) return `${file.name}: jenis berkas tidak didukung. Gunakan ${EVIDENCE_TYPES_TEXT}.`;
+  if (!groupOfExt(extOf(file.name))) return unsupportedText(file.name, EVIDENCE_TYPES_TEXT);
   if (file.size === 0) return `${file.name}: berkas kosong.`;
   if (file.size > EVIDENCE_RAW_MAX_BYTES) return `${file.name}: ukuran melebihi ${formatBytes(EVIDENCE_RAW_MAX_BYTES)}.`;
   return null;

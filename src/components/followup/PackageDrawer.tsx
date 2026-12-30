@@ -6,9 +6,9 @@ import { applyReplyAction, deletePackageAction, undoUploadAction } from "@/app/t
 import type { PackageSummary } from "@/lib/followup/package-core";
 import type { FollowupItem, Status } from "@/lib/followup/types";
 import { compressEvidence } from "@/lib/followup/evidence-compress";
-import { EVIDENCE_RAW_MAX_BYTES, EVIDENCE_TITLE_MAX, PACKAGE_EVIDENCE_EXTS, PACKAGE_EVIDENCE_FILE_BYTES, PACKAGE_EVIDENCE_MAX_FILES, PACKAGE_EVIDENCE_TOTAL_BYTES, extOf, formatBytes } from "@/lib/followup/evidence-shared";
+import { EVIDENCE_RAW_MAX_BYTES, EVIDENCE_TITLE_MAX, PACKAGE_EVIDENCE_EXTS, PACKAGE_EVIDENCE_FILE_BYTES, PACKAGE_EVIDENCE_MAX_FILES, PACKAGE_EVIDENCE_TOTAL_BYTES, PACKAGE_EVIDENCE_TYPES_TEXT, extOf, formatBytes, unsupportedText } from "@/lib/followup/evidence-shared";
 import { formatDate } from "@/lib/format";
-import { EvidenceHint, StagedEvidence, useEvidencePaste } from "./EvidenceStaged";
+import { EvidenceHint, STILL_PREPARING, StagedEvidence, useEvidencePaste } from "./EvidenceStaged";
 import { ProgressStrip, packageState } from "./PackageParts";
 import { PRIORITY_TONE, STATUS_TONE } from "./shared";
 
@@ -72,7 +72,7 @@ export function PackageDrawer({
   const evidenceProblem = (() => {
     if (evidence.length > PACKAGE_EVIDENCE_MAX_FILES) return `Evidence maksimal ${PACKAGE_EVIDENCE_MAX_FILES} berkas. Buang yang berlebih.`;
     const bad = evidence.find((e) => !PACKAGE_EVIDENCE_EXTS.includes(extOf(e.file.name)));
-    if (bad) return `${bad.file.name}: jenis berkas tidak didukung.`;
+    if (bad) return unsupportedText(bad.file.name, PACKAGE_EVIDENCE_TYPES_TEXT);
     const big = evidence.find((e) => e.file.size > PACKAGE_EVIDENCE_FILE_BYTES);
     if (big) return `${big.file.name} (${formatBytes(big.file.size)}) melebihi batas ${formatBytes(PACKAGE_EVIDENCE_FILE_BYTES)} per berkas.`;
     if (evidenceBytes > PACKAGE_EVIDENCE_TOTAL_BYTES) return `Total evidence ${formatBytes(evidenceBytes)} melebihi batas ${formatBytes(PACKAGE_EVIDENCE_TOTAL_BYTES)}.`;
@@ -108,12 +108,18 @@ export function PackageDrawer({
   };
 
   const addFiles = async (files: File[]) => {
+    if (compressing) return setMsg({ tone: "err", text: STILL_PREPARING });
     const picked = await prepareFiles(files);
     setEvidence((cur) => [...cur, ...picked].slice(0, PACKAGE_EVIDENCE_MAX_FILES + 2));
   };
 
-  /** Berkas lama tetap bila penggantinya ditolak; keterangan yang sudah diubah pengguna tetap dipakai. */
+  /**
+   * Berkas lama hanya tetap bila penggantinya melebihi batas ukuran awal. Pengganti yang jenis atau ukuran akhirnya salah
+   * tetap masuk daftar, dengan alasan dari `evidenceProblem`, dan menahan Submit. Keterangan yang sudah diubah pengguna tetap
+   * dipakai. Memakai nomor urut, jadi Ganti dan Hapus harus terkunci selama `compressing`.
+   */
   const replaceFile = async (i: number, file: File) => {
+    if (compressing) return setMsg({ tone: "err", text: STILL_PREPARING });
     const [next] = await prepareFiles([file]);
     if (!next) return;
     setEvidence((cur) => cur.map((x, k) => (k !== i ? x : { ...next, title: x.title === x.file.name.replace(/\.[^.]+$/, "").slice(0, EVIDENCE_TITLE_MAX) ? next.title : x.title })));
@@ -122,8 +128,7 @@ export function PackageDrawer({
   const evidenceBox = useRef<HTMLDivElement>(null);
   useEvidencePaste(evidenceBox, (files) => {
     if (busy) return;
-    if (compressing) setMsg({ tone: "err", text: "Berkas sebelumnya masih disiapkan. Tempel lagi sebentar." });
-    else addFiles(files);
+    addFiles(files);
   });
 
   const inputReady = remStatus !== "" && remarks.trim().length > 0;
@@ -254,6 +259,11 @@ export function PackageDrawer({
                       multiple
                       className="sr-only"
                       accept={EVIDENCE_ACCEPT}
+                      disabled={busy}
+                      onClick={(e) => {
+                        // Tidak dimatikan (disabled) selama berkas disiapkan supaya fokus, dan tempel lewat papan ketik, tidak hilang.
+                        if (compressing) e.preventDefault();
+                      }}
                       onChange={(e) => {
                         const chosen = [...(e.target.files ?? [])];
                         e.target.value = "";
@@ -263,7 +273,7 @@ export function PackageDrawer({
                   </label>
                   <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted">
                     <li>
-                      Bisa foto (JPG, PNG, GIF, WEBP, HEIC), PDF, Word (.docx), Excel (.xlsx), atau PowerPoint (.pptx). Foto dan dokumen bergambar dikecilkan otomatis (tetap tajam).
+                      Bisa {PACKAGE_EVIDENCE_TYPES_TEXT}. Foto dan dokumen bergambar dikecilkan otomatis (tetap tajam).
                     </li>
                     <li>
                       Maksimal <span className="num font-semibold text-ink-2">{PACKAGE_EVIDENCE_MAX_FILES}</span> berkas, tiap berkas maksimal <span className="num font-semibold text-ink-2">{formatBytes(PACKAGE_EVIDENCE_FILE_BYTES)}</span>, total maksimal <span className="num font-semibold text-ink-2">{formatBytes(PACKAGE_EVIDENCE_TOTAL_BYTES).replace(".", ",")}</span>.
@@ -278,6 +288,7 @@ export function PackageDrawer({
                           title={e.title}
                           note={e.note}
                           disabled={busy}
+                          locked={busy || compressing}
                           accept={EVIDENCE_ACCEPT}
                           titleLabel={`Keterangan evidence ${e.file.name}`}
                           placeholder="Jelaskan evidence ini"

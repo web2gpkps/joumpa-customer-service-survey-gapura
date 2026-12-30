@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import "./ts-hook.mjs";
 
 const { clipboardFiles, pastedName, takesPaste } = await import("../src/lib/followup/evidence-paste.ts");
-const { ALL_EVIDENCE_EXTS, EVIDENCE_ACCEPT, EVIDENCE_RAW_MAX_BYTES, evidenceRefusal, extOf, groupOfExt } = await import("../src/lib/followup/evidence-shared.ts");
+const { ALL_EVIDENCE_EXTS, EVIDENCE_ACCEPT, EVIDENCE_RAW_MAX_BYTES, EVIDENCE_TYPES_TEXT, PACKAGE_EVIDENCE_EXTS, PACKAGE_EVIDENCE_TYPES_TEXT, evidenceRefusal, extOf, groupOfExt, unsupportedText } = await import("../src/lib/followup/evidence-shared.ts");
 
 let pass = 0;
 const fails = [];
@@ -14,6 +14,18 @@ const at = new Date(2026, 11, 30, 9, 4, 5);
 const png = (name = "image.png") => new File([new Uint8Array([137, 80, 78, 71])], name, { type: "image/png" });
 const base = { onBox: true, typing: false, text: "", fileCount: 1 };
 
+/** Ekstensi yang dijanjikan sebuah daftar jenis; nama program mewakili semua ekstensinya. */
+const promised = (text) => {
+  const groups = { word: ["doc", "docx"], excel: ["xls", "xlsx"], powerpoint: ["ppt", "pptx"], jpg: ["jpg", "jpeg"] };
+  const only = [...text.matchAll(/\(\.(\w+)\)/g)].map((m) => m[1]);
+  const words = text.replace(/\(\.\w+\)/g, "").toLowerCase().match(/\b(jpg|png|gif|webp|heic|pdf|word|excel|powerpoint|txt|rtf|odt|csv)\b/g);
+  return words.flatMap((w) => (groups[w] ?? [w]).filter((e) => !only.length || !["word", "excel", "powerpoint"].includes(w) || only.includes(e))).sort();
+};
+test("pesan penolakan case menyebut persis jenis yang diterima", () => {
+  assert.deepEqual(promised(EVIDENCE_TYPES_TEXT), [...ALL_EVIDENCE_EXTS].sort());
+  assert.equal(evidenceRefusal({ name: "a.exe", size: 9 }), unsupportedText("a.exe", EVIDENCE_TYPES_TEXT));
+});
+test("pesan penolakan paket menyebut persis jenis yang diterima", () => assert.deepEqual(promised(PACKAGE_EVIDENCE_TYPES_TEXT), [...PACKAGE_EVIDENCE_EXTS].sort()));
 test("gambar di atas kotak diambil", () => assert.equal(takesPaste(base), true));
 test("di luar kotak tidak diambil", () => assert.equal(takesPaste({ ...base, onBox: false }), false));
 test("teks saja tidak diambil", () => assert.equal(takesPaste({ ...base, text: "halo", fileCount: 0 }), false));

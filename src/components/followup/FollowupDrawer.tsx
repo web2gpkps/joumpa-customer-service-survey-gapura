@@ -32,7 +32,7 @@ import {
   formatBytes,
 } from "@/lib/followup/evidence-shared";
 import { EvidenceList } from "@/components/followup/EvidenceList";
-import { EvidenceHint, StagedEvidence, useEvidencePaste } from "@/components/followup/EvidenceStaged";
+import { EvidenceHint, STILL_PREPARING, StagedEvidence, useEvidencePaste } from "@/components/followup/EvidenceStaged";
 import { compressEvidence } from "@/lib/followup/evidence-compress";
 import { CABANG_REMARK_MAX } from "@/lib/followup/cabang";
 import type { PackageSummary } from "@/lib/followup/package-core";
@@ -188,7 +188,7 @@ export function FollowupDrawer({
   const changed = item && effective ? JSON.stringify(effective) !== baseline : false;
   /** Form akun utama: status harus dipilih (On Progress atau Closed) sebelum Submit aktif. */
   const statusPicked = draft?.status === "Dalam proses" || draft?.status === "Selesai" ? draft.status : "";
-  const canSave = statusPicked !== "" && (changed || staged.length > 0) && !busy;
+  const canSave = statusPicked !== "" && (changed || staged.length > 0) && !busy && !compressing;
 
   /* ── evidence: pilih, tempel, atau ganti berkas (satu jalur pemeriksaan) ── */
   /** Periksa dan kecilkan berkas. Jenisnya dikenali dari berkas itu sendiri. */
@@ -229,6 +229,7 @@ export function FollowupDrawer({
 
   const pickFiles = async (files: File[]) => {
     if (!files.length) return;
+    if (compressing) return setEvidenceNote(STILL_PREPARING);
     const { next, notes } = await prepareFiles(files, EVIDENCE_MAX_FILES - staged.length);
     setStaged((cur) => [...cur, ...next.slice(0, Math.max(0, EVIDENCE_MAX_FILES - cur.length))]);
     setEvidenceNote(notes.length ? notes.join(" ") : null);
@@ -236,6 +237,7 @@ export function FollowupDrawer({
 
   /** Ganti satu berkas; judul yang sudah diketik tetap, dan berkas lama tetap bila penggantinya ditolak. */
   const replaceFile = async (key: string, file: File) => {
+    if (compressing) return setEvidenceNote(STILL_PREPARING);
     const { next, notes } = await prepareFiles([file], 1);
     if (next[0]) setStaged((cur) => cur.map((s) => (s.key === key ? { ...next[0], key, title: s.title } : s)));
     setEvidenceNote(notes.length ? notes.join(" ") : null);
@@ -249,8 +251,7 @@ export function FollowupDrawer({
   const evidenceBox = useRef<HTMLDivElement>(null);
   useEvidencePaste(evidenceBox, (files) => {
     if (busy || popup) return;
-    if (compressing) setEvidenceNote("Berkas sebelumnya masih disiapkan. Tempel lagi sebentar.");
-    else pickFiles(files);
+    pickFiles(files);
   });
 
   /** Kirim berkas yang masih tertunda; mengembalikan daftar yang gagal beserta alasannya. */
@@ -486,6 +487,7 @@ export function FollowupDrawer({
                 note={s.note}
                 error={s.error}
                 disabled={busy}
+                locked={busy || compressing}
                 accept={EVIDENCE_ACCEPT}
                 titleLabel={`Judul evidence untuk ${s.file.name}`}
                 placeholder="Judul, contoh: Foto briefing petugas di loket check-in"
@@ -781,7 +783,7 @@ export function FollowupDrawer({
                       className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-deep disabled:opacity-50"
                     >
                       {busy && <LoaderCircle aria-hidden className="size-4 animate-spin" />}
-                      {phase === "uploading" ? "Mengunggah evidence…" : busy ? "Menyimpan…" : "Submit"}
+                      {phase === "uploading" ? "Mengunggah evidence…" : busy ? "Menyimpan…" : compressing ? "Menyiapkan berkas…" : "Submit"}
                     </button>
                     {dirty && !busy && (
                       <button onClick={() => item && setDraft(draftOf(item))} className="min-h-11 rounded-lg px-3 text-sm font-semibold text-ink-2 hover:bg-sunken">
@@ -874,11 +876,11 @@ export function FollowupDrawer({
                       <button
                         type="button"
                         onClick={saveCabang}
-                        disabled={busy || !remark.trim() || !statusChoice}
+                        disabled={busy || compressing || !remark.trim() || !statusChoice}
                         className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-deep disabled:opacity-50"
                       >
                         {busy && <LoaderCircle aria-hidden className="size-4 animate-spin" />}
-                        {phase === "uploading" ? "Mengunggah evidence…" : busy ? "Mengirim…" : "Submit"}
+                        {phase === "uploading" ? "Mengunggah evidence…" : busy ? "Mengirim…" : compressing ? "Menyiapkan berkas…" : "Submit"}
                       </button>
                       {message && (
                         <p role="alert" className="flex items-center gap-1.5 text-sm font-semibold text-crit">

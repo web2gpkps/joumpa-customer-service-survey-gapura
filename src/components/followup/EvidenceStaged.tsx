@@ -7,6 +7,8 @@ import { EVIDENCE_TITLE_MAX, extOf, formatBytes, groupOfExt, type EvidenceGroup 
 
 const GROUP_ICON: Record<EvidenceGroup, typeof FileText> = { dokumen: FileText, gambar: FileImage, ppt: Presentation, excel: FileSpreadsheet };
 
+export const STILL_PREPARING = "Berkas sebelumnya masih disiapkan. Coba lagi sebentar.";
+
 const NOT_TYPING = new Set(["button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"]);
 const isTyping = (el: EventTarget | null): boolean =>
   el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !NOT_TYPING.has(el.type)) || (el instanceof HTMLElement && el.isContentEditable);
@@ -77,6 +79,7 @@ export function StagedEvidence({
   note,
   error,
   disabled,
+  locked = disabled,
   accept,
   titleLabel,
   placeholder,
@@ -89,6 +92,8 @@ export function StagedEvidence({
   note?: string;
   error?: string;
   disabled: boolean;
+  /** Kunci Ganti dan Hapus saja, mis. selama berkas disiapkan; judul tetap bisa diketik. */
+  locked?: boolean;
   accept: string;
   titleLabel: string;
   placeholder: string;
@@ -121,10 +126,10 @@ export function StagedEvidence({
               if (picked) onReplace(picked);
             }}
           />
-          <button type="button" disabled={disabled} onClick={() => input.current?.click()} aria-label={`Ganti ${file.name}`} className={`${SMALL_BUTTON} text-ink`}>
+          <button type="button" disabled={locked} onClick={() => input.current?.click()} aria-label={`Ganti ${file.name}`} className={`${SMALL_BUTTON} text-ink`}>
             Ganti
           </button>
-          <button type="button" disabled={disabled} onClick={onRemove} aria-label={`Hapus ${file.name}`} className={`${SMALL_BUTTON} text-crit`}>
+          <button type="button" disabled={locked} onClick={onRemove} aria-label={`Hapus ${file.name}`} className={`${SMALL_BUTTON} text-crit`}>
             Hapus
           </button>
         </span>

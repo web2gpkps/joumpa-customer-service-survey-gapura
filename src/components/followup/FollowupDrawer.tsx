@@ -23,19 +23,16 @@ import {
   type Status,
 } from "@/lib/followup/types";
 import {
-  ALL_EVIDENCE_EXTS,
-  EVIDENCE_GROUPS,
+  EVIDENCE_ACCEPT,
   EVIDENCE_MAX_BYTES,
   EVIDENCE_MAX_FILES,
-  EVIDENCE_RAW_MAX_BYTES,
-  acceptFor,
+  EVIDENCE_TYPES_TEXT,
+  evidenceRefusal,
   extOf,
   formatBytes,
-  groupOfExt,
-  type EvidenceGroup,
 } from "@/lib/followup/evidence-shared";
 import { EvidenceList } from "@/components/followup/EvidenceList";
-import { EvidenceHint, GROUP_ICON, StagedEvidence, useEvidencePaste } from "@/components/followup/EvidenceStaged";
+import { EvidenceHint, StagedEvidence, useEvidencePaste } from "@/components/followup/EvidenceStaged";
 import { compressEvidence } from "@/lib/followup/evidence-compress";
 import { CABANG_REMARK_MAX } from "@/lib/followup/cabang";
 import type { PackageSummary } from "@/lib/followup/package-core";
@@ -127,13 +124,14 @@ export function FollowupDrawer({
   const [detail, setDetail] = useState<ItemDetail | null | "loading">("loading");
   const [draft, setDraft] = useState<Draft | null>(item ? draftOf(item) : null);
   const [message, setMessage] = useState<string | null>(null);
+  /** Alasan berkas ditolak; tampil di dalam kotak evidence, bukan di dekat Submit yang bisa berada di luar layar. */
+  const [evidenceNote, setEvidenceNote] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [promoteClass, setPromoteClass] = useState<string>((selection.kind === "apresiasi" && selection.item.suggested) || "Saran Perbaikan");
   const [staged, setStaged] = useState<Staged[]>([]);
   const [compressing, setCompressing] = useState(false);
   const [phase, setPhase] = useState<"idle" | "saving" | "uploading">("idle");
   const [popup, setPopup] = useState<Popup | null>(null);
-  const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [remark, setRemark] = useState("");
   const [statusChoice, setStatusChoice] = useState<"" | "Dalam proses" | "Selesai">("");
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -193,11 +191,11 @@ export function FollowupDrawer({
   const canSave = statusPicked !== "" && (changed || staged.length > 0) && !busy;
 
   /* ── evidence: pilih, tempel, atau ganti berkas (satu jalur pemeriksaan) ── */
-  /** Periksa dan kecilkan berkas. `group` null = jenis apa pun yang diizinkan (tempel dan ganti). */
-  const prepareFiles = async (files: File[], group: EvidenceGroup | null, room: number): Promise<{ next: Staged[]; notes: string[] }> => {
+  /** Periksa dan kecilkan berkas. Jenisnya dikenali dari berkas itu sendiri. */
+  const prepareFiles = async (files: File[], room: number): Promise<{ next: Staged[]; notes: string[] }> => {
     const notes: string[] = [];
     const next: Staged[] = [];
-    setEvidenceOpen(true);
+    setEvidenceNote(null);
     setCompressing(true);
     try {
       for (const file of files) {
@@ -206,10 +204,8 @@ export function FollowupDrawer({
           break;
         }
         const ext = extOf(file.name);
-        if (!ALL_EVIDENCE_EXTS.includes(ext)) notes.push(`${file.name}: jenis berkas tidak didukung.`);
-        else if (group && groupOfExt(ext) !== group) notes.push(`${file.name}: jenis berkas tidak sesuai pilihan ${EVIDENCE_GROUPS[group].label}.`);
-        else if (file.size === 0) notes.push(`${file.name}: berkas kosong.`);
-        else if (file.size > EVIDENCE_RAW_MAX_BYTES) notes.push(`${file.name}: ukuran melebihi ${formatBytes(EVIDENCE_RAW_MAX_BYTES)}.`);
+        const refusal = evidenceRefusal(file);
+        if (refusal) notes.push(refusal);
         else {
           // Dikecilkan di browser dulu (foto dan Word/Excel/PPT bergambar), baru dicek batas ukuran.
           const packed = await compressEvidence(file);
@@ -231,25 +227,30 @@ export function FollowupDrawer({
     return { next, notes };
   };
 
-  const pickFiles = async (files: File[], group: EvidenceGroup | null) => {
+  const pickFiles = async (files: File[]) => {
     if (!files.length) return;
-    const { next, notes } = await prepareFiles(files, group, EVIDENCE_MAX_FILES - staged.length);
+    const { next, notes } = await prepareFiles(files, EVIDENCE_MAX_FILES - staged.length);
     setStaged((cur) => [...cur, ...next.slice(0, Math.max(0, EVIDENCE_MAX_FILES - cur.length))]);
-    setMessage(notes.length ? notes.join(" ") : null);
+    setEvidenceNote(notes.length ? notes.join(" ") : null);
   };
 
   /** Ganti satu berkas; judul yang sudah diketik tetap, dan berkas lama tetap bila penggantinya ditolak. */
   const replaceFile = async (key: string, file: File) => {
-    const { next, notes } = await prepareFiles([file], null, 1);
+    const { next, notes } = await prepareFiles([file], 1);
     if (next[0]) setStaged((cur) => cur.map((s) => (s.key === key ? { ...next[0], key, title: s.title } : s)));
-    setMessage(notes.length ? notes.join(" ") : null);
+    setEvidenceNote(notes.length ? notes.join(" ") : null);
   };
 
-  const evidenceBox = useRef<HTMLDetailsElement>(null);
+  const evidenceNoteRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (evidenceNote) evidenceNoteRef.current?.scrollIntoView({ block: "nearest" });
+  }, [evidenceNote]);
+
+  const evidenceBox = useRef<HTMLDivElement>(null);
   useEvidencePaste(evidenceBox, (files) => {
     if (busy || popup) return;
-    if (compressing) setMessage("Berkas sebelumnya masih disiapkan. Tempel lagi sebentar.");
-    else pickFiles(files, null);
+    if (compressing) setEvidenceNote("Berkas sebelumnya masih disiapkan. Tempel lagi sebentar.");
+    else pickFiles(files);
   });
 
   /** Kirim berkas yang masih tertunda; mengembalikan daftar yang gagal beserta alasannya. */
@@ -289,7 +290,6 @@ export function FollowupDrawer({
     }
     if (failed.length) {
       setStaged(failed);
-      setEvidenceOpen(true);
       setPopup({
         kind: "gagal",
         text: tindakLanjutSaved
@@ -315,11 +315,11 @@ export function FollowupDrawer({
       return;
     }
     if (staged.some((s) => !s.title.trim())) {
-      setEvidenceOpen(true);
       setMessage("Isi judul evidence untuk setiap berkas sebelum menyimpan.");
       return;
     }
     setMessage(null);
+    setEvidenceNote(null);
     const patch: Record<string, unknown> = {};
     const base = draftOf(item);
     for (const k of Object.keys(effective) as (keyof Draft)[]) if (effective[k] !== base[k]) patch[k] = effective[k];
@@ -368,11 +368,11 @@ export function FollowupDrawer({
       return;
     }
     if (staged.some((s) => !s.title.trim())) {
-      setEvidenceOpen(true);
       setMessage("Isi judul evidence untuk setiap berkas sebelum mengirim.");
       return;
     }
     setMessage(null);
+    setEvidenceNote(null);
     start(async () => {
       setPhase("saving");
       const res = await replyFollowupItem(item.segment, item.id, { remarks: remark, status: statusChoice });
@@ -428,16 +428,10 @@ export function FollowupDrawer({
   const history = (d?.history ?? "").split("\n").filter(Boolean).reverse();
   const who = segment === "b2c" ? "Penumpang" : "Responden";
   const evidence = item ? parseEvidence(item.evidence) : [];
-  const fileInputs = useRef<Partial<Record<EvidenceGroup, HTMLInputElement | null>>>({});
 
   const evidenceBlock = (
-    <details
-      ref={evidenceBox}
-      open={evidenceOpen}
-      onToggle={(e) => setEvidenceOpen((e.currentTarget as HTMLDetailsElement).open)}
-      className="rounded-lg border border-line-strong bg-sunken px-4 focus-within:border-brand hover:border-brand"
-    >
-      <summary className="flex min-h-20 cursor-pointer items-center gap-3 py-3 text-ink-2">
+    <div ref={evidenceBox} className="rounded-lg border border-line-strong bg-sunken px-4 focus-within:border-brand hover:border-brand">
+      <label className="flex min-h-20 cursor-pointer items-center gap-3 py-3 text-ink-2">
         <Paperclip aria-hidden className="size-5 shrink-0" />
         <span className="min-w-0">
           <span className="flex items-center gap-2 text-sm font-semibold">
@@ -445,45 +439,35 @@ export function FollowupDrawer({
             {staged.length > 0 && <span className="num rounded-md bg-brand-wash px-1.5 text-xs text-brand">{staged.length} berkas</span>}
           </span>
           <span className="mt-0.5 block text-xs text-muted">
-            <EvidenceHint />
+            {staged.length >= EVIDENCE_MAX_FILES ? `Sudah ${EVIDENCE_MAX_FILES} berkas. Hapus salah satu bila ingin menambah.` : <EvidenceHint />}
           </span>
         </span>
-      </summary>
-      <div className="space-y-3 pb-4 pt-1">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih jenis berkas">
-          {(Object.keys(EVIDENCE_GROUPS) as EvidenceGroup[]).map((g) => {
-            const Icon = GROUP_ICON[g];
-            return (
-              <span key={g}>
-                <input
-                  ref={(el) => {
-                    fileInputs.current[g] = el;
-                  }}
-                  type="file"
-                  multiple
-                  accept={acceptFor(g)}
-                  className="sr-only"
-                  tabIndex={-1}
-                  onChange={(e) => {
-                    pickFiles(Array.from(e.target.files ?? []), g);
-                    e.target.value = "";
-                  }}
-                />
-                <button
-                  type="button"
-                  disabled={busy || compressing || staged.length >= EVIDENCE_MAX_FILES}
-                  onClick={() => fileInputs.current[g]?.click()}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line-strong bg-card px-3 text-sm font-semibold text-ink hover:border-ink-2 disabled:opacity-50"
-                >
-                  <Icon aria-hidden className="size-4" />
-                  {EVIDENCE_GROUPS[g].label}
-                </button>
-              </span>
-            );
-          })}
-        </div>
+        <input
+          type="file"
+          multiple
+          accept={EVIDENCE_ACCEPT}
+          disabled={busy}
+          className="sr-only"
+          onClick={(e) => {
+            // Tidak dimatikan (disabled) supaya fokus, dan tempel lewat papan ketik, tidak hilang.
+            if (compressing || staged.length >= EVIDENCE_MAX_FILES) e.preventDefault();
+          }}
+          onChange={(e) => {
+            const chosen = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            pickFiles(chosen);
+          }}
+        />
+      </label>
+      <div className="space-y-3 pb-4">
+        {evidenceNote && (
+          <p ref={evidenceNoteRef} role="alert" className="flex items-start gap-1.5 text-sm font-semibold text-crit">
+            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <span className="min-w-0 break-words">{evidenceNote}</span>
+          </p>
+        )}
         <p className="text-xs text-muted">
-          Maksimal {EVIDENCE_MAX_FILES} berkas, masing-masing sampai {formatBytes(EVIDENCE_MAX_BYTES)}. Foto dan dokumen Word/Excel/PPT yang
+          Bisa {EVIDENCE_TYPES_TEXT}; jenisnya dikenali otomatis. Maksimal {EVIDENCE_MAX_FILES} berkas, masing-masing sampai {formatBytes(EVIDENCE_MAX_BYTES)}. Foto dan dokumen Word/Excel/PPT yang
           bergambar dikecilkan otomatis (tetap tajam). Nama berkas di penyimpanan otomatis berbentuk ID, tanggal, bandara, lalu judul yang Anda ketik.
         </p>
         {compressing && (
@@ -502,18 +486,21 @@ export function FollowupDrawer({
                 note={s.note}
                 error={s.error}
                 disabled={busy}
-                accept={ALL_EVIDENCE_EXTS.map((e) => `.${e}`).join(",")}
+                accept={EVIDENCE_ACCEPT}
                 titleLabel={`Judul evidence untuk ${s.file.name}`}
                 placeholder="Judul, contoh: Foto briefing petugas di loket check-in"
                 onTitle={(title) => setStaged((cur) => cur.map((x) => (x.key === s.key ? { ...x, title, error: undefined } : x)))}
                 onReplace={(file) => replaceFile(s.key, file)}
-                onRemove={() => setStaged((cur) => cur.filter((x) => x.key !== s.key))}
+                onRemove={() => {
+                  setEvidenceNote(null);
+                  setStaged((cur) => cur.filter((x) => x.key !== s.key));
+                }}
               />
             ))}
           </ul>
         )}
       </div>
-    </details>
+    </div>
   );
 
   return (

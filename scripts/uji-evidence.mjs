@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import "./ts-hook.mjs";
 
 const { clipboardFiles, pastedName, takesPaste } = await import("../src/lib/followup/evidence-paste.ts");
-const { ALL_EVIDENCE_EXTS, extOf } = await import("../src/lib/followup/evidence-shared.ts");
+const { ALL_EVIDENCE_EXTS, EVIDENCE_ACCEPT, EVIDENCE_RAW_MAX_BYTES, evidenceRefusal, extOf, groupOfExt } = await import("../src/lib/followup/evidence-shared.ts");
 
 let pass = 0;
 const fails = [];
@@ -35,6 +35,30 @@ test("files dibaca dan isinya utuh", () => {
 test("items dipakai bila files kosong; teks dilewati", () => {
   const items = [{ kind: "string", getAsFile: () => null }, { kind: "file", getAsFile: () => png() }, { kind: "file", getAsFile: () => null }];
   assert.equal(clipboardFiles({ files: [], items }, at).length, 1);
+});
+
+// Satu kotak untuk semua jenis: jenis dikenali dari berkas, tanpa tombol pilihan.
+const JENIS = { pdf: "dokumen", docx: "dokumen", jpg: "gambar", jpeg: "gambar", png: "gambar", gif: "gambar", webp: "gambar", heic: "gambar", pptx: "ppt", xlsx: "excel" };
+test("semua jenis yang didukung diterima dan dikenali", () => {
+  assert.deepEqual([...ALL_EVIDENCE_EXTS].sort(), Object.keys(JENIS).sort());
+  assert.deepEqual(EVIDENCE_ACCEPT.split(",").sort(), Object.keys(JENIS).map((e) => `.${e}`).sort());
+  for (const [ext, grup] of Object.entries(JENIS)) {
+    for (const name of [`Bukti.${ext}`, `BUKTI.${ext.toUpperCase()}`]) {
+      assert.equal(groupOfExt(extOf(name)), grup, name);
+      assert.equal(evidenceRefusal({ name, size: 10 }), null, name);
+    }
+  }
+});
+test("jenis lain ditolak dengan nama berkas dan daftar yang boleh", () => {
+  for (const name of ["a.exe", "b.zip", "c.docm", "d.svg", "foto.png.exe", "tanpa-ekstensi", ...["doc", "xls", "ppt", "txt", "csv", "rtf", "odt"].map((e) => `lama.${e}`)]) {
+    const alasan = evidenceRefusal({ name, size: 10 });
+    assert.ok(alasan?.startsWith(`${name}: jenis berkas tidak didukung. Gunakan foto`), `${name} -> ${alasan}`);
+  }
+});
+test("berkas kosong dan terlalu besar ditolak", () => {
+  assert.match(evidenceRefusal({ name: "a.pdf", size: 0 }), /berkas kosong/);
+  assert.match(evidenceRefusal({ name: "a.pdf", size: EVIDENCE_RAW_MAX_BYTES + 1 }), /ukuran melebihi 25 MB/);
+  assert.equal(evidenceRefusal({ name: "a.pdf", size: EVIDENCE_RAW_MAX_BYTES }), null);
 });
 
 for (const f of fails) console.error("GAGAL", f);

@@ -5,7 +5,7 @@ import { FileImage, FileSpreadsheet, FileText, Presentation } from "lucide-react
 import { clipboardFiles, takesPaste } from "@/lib/followup/evidence-paste";
 import { EVIDENCE_TITLE_MAX, extOf, formatBytes, groupOfExt, type EvidenceGroup } from "@/lib/followup/evidence-shared";
 
-export const GROUP_ICON: Record<EvidenceGroup, typeof FileText> = { dokumen: FileText, gambar: FileImage, ppt: Presentation, excel: FileSpreadsheet };
+const GROUP_ICON: Record<EvidenceGroup, typeof FileText> = { dokumen: FileText, gambar: FileImage, ppt: Presentation, excel: FileSpreadsheet };
 
 const NOT_TYPING = new Set(["button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"]);
 const isTyping = (el: EventTarget | null): boolean =>

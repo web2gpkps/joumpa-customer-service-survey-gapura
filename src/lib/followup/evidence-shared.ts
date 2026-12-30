@@ -32,7 +32,11 @@ export const extOf = (name: string): string => (name.includes(".") ? name.split(
 export const groupOfExt = (ext: string): EvidenceGroup | null =>
   (Object.entries(EVIDENCE_GROUPS).find(([, g]) => g.exts.includes(ext))?.[0] as EvidenceGroup | undefined) ?? null;
 
-export const acceptFor = (group: EvidenceGroup): string => EVIDENCE_GROUPS[group].exts.map((e) => `.${e}`).join(",");
+/** Untuk atribut `accept`: semua jenis sekaligus; jenis tiap berkas dikenali dari ekstensinya. */
+export const EVIDENCE_ACCEPT: string = ALL_EVIDENCE_EXTS.map((e) => `.${e}`).join(",");
+
+/** Daftar jenis untuk petunjuk dan pesan penolakan. */
+export const EVIDENCE_TYPES_TEXT = "foto (JPG, PNG, GIF, WEBP, HEIC), PDF, Word (.docx), Excel (.xlsx), atau PowerPoint (.pptx)";
 
 export const formatBytes = (n: number): string =>
   n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${Number((n / 1024 / 1024).toFixed(1))} MB`;
@@ -47,4 +51,12 @@ export function evidenceFileName(parts: { id: string; date: string; station: str
       .trim();
   const base = [parts.id, parts.date, clean(parts.station) || "-", clean(parts.title)].join("_");
   return `${base.slice(0, 180)}.${parts.ext}`;
+}
+
+/** Alasan sebuah berkas ditolak sebelum dikecilkan, atau null bila boleh. Server memeriksa ulang jenis, isi, dan ukurannya. */
+export function evidenceRefusal(file: { name: string; size: number }): string | null {
+  if (!groupOfExt(extOf(file.name))) return `${file.name}: jenis berkas tidak didukung. Gunakan ${EVIDENCE_TYPES_TEXT}.`;
+  if (file.size === 0) return `${file.name}: berkas kosong.`;
+  if (file.size > EVIDENCE_RAW_MAX_BYTES) return `${file.name}: ukuran melebihi ${formatBytes(EVIDENCE_RAW_MAX_BYTES)}.`;
+  return null;
 }

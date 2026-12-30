@@ -7,13 +7,16 @@
 export const CABANG_REMARK_MAX = 1000;
 const ACTION_MAX = 2000;
 
+/** True bila ada isi yang terlihat. Spasi, karakter kontrol, dan karakter tak terlihat (mis. zero-width) dianggap kosong. */
+export const hasText = (v: unknown): boolean => /[^\s\p{C}]/u.test(String(v ?? ""));
+
 /**
  * Tambahkan remarks cabang ke Tindakan yang sudah ada tanpa menghapus isi lama.
  * Mengembalikan null bila hasilnya melewati batas kolom (isi lama tidak boleh dipotong).
  */
 export function appendRemark(existing: string, who: string, remark: string, dateIso: string): string | null {
   const text = remark.replace(/\s+/g, " ").trim().slice(0, CABANG_REMARK_MAX);
-  if (!text) return null;
+  if (!hasText(text)) return null;
   const entry = `[${dateIso} · ${who}] ${text}`;
   const base = existing.replace(/\r\n?/g, "\n").trim();
   const next = base ? `${base}\n${entry}` : entry;

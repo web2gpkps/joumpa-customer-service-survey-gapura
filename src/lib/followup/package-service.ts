@@ -26,7 +26,7 @@ import {
 import { parseReplyFile } from "./package-reply";
 import { markPackageDeleted, markUploadUndone, readPackages, savePackages, saveUpload, type StoredPackage, type StoredUpload } from "./package-store";
 import { bulkRestore, bulkUpdate, readTracker, todayWib, type BulkChange } from "./tracker";
-import { appendRemark } from "./cabang";
+import { appendRemark, hasText } from "./cabang";
 import { ALL_CATEGORIES, ALL_CLASSES, CLOSED_STATUSES, EVIDENCE_SEP, ID_PATTERN, STATUSES, type FollowupItem, type Status } from "./types";
 
 export class PackageError extends Error {}
@@ -209,7 +209,7 @@ async function rowsOf(pkg: PackageRecord, src: ReplySource): Promise<{ rows: Rep
     const status = src.status.trim();
     if (!(REMARKS_STATUSES as readonly string[]).includes(status)) throw new PackageError("Ubah status dulu: On Progress atau Closed.");
     const remarks = src.remarks.replace(/\r\n/g, "\n").trim().slice(0, REMARKS_MAX);
-    if (!remarks) throw new PackageError("Isi remarks terlebih dulu.");
+    if (!hasText(remarks)) throw new PackageError("Isi remarks terlebih dulu.");
     if (!pkg.ids.length) throw new PackageError("Paket ini tidak memuat case.");
     return { rows: rowsForAll(pkg.ids, status, remarks, ""), label: MODE_LABEL.remarks };
   }

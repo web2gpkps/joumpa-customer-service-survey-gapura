@@ -190,10 +190,12 @@ export function FollowupDrawer({
 
   const dirty = item && draft ? JSON.stringify(draft) !== baseline : false;
   const busy = phase !== "idle" || pending;
-  /** Form manajemen: Tindakan wajib terisi dan status dipilih (On Progress atau Closed) sebelum Submit aktif. */
+  /* Tindakan boleh kosong untuk akun utama. Kolom yang dikosongkan tidak menghapus Tindakan yang sudah tersimpan. */
+  const effective = item && draft && !draft.action.trim() ? { ...draft, action: item.action } : draft;
+  const changed = item && effective ? JSON.stringify(effective) !== baseline : false;
+  /** Form akun utama: status harus dipilih (On Progress atau Closed) sebelum Submit aktif. */
   const statusPicked = draft?.status === "Dalam proses" || draft?.status === "Selesai" ? draft.status : "";
-  const formReady = !!draft && draft.action.trim() !== "" && statusPicked !== "";
-  const canSave = formReady && (dirty || staged.length > 0) && !busy;
+  const canSave = statusPicked !== "" && (changed || staged.length > 0) && !busy;
 
   /* ── evidence: pilih berkas ── */
   const pickFiles = async (files: FileList | null, group: EvidenceGroup) => {
@@ -292,11 +294,7 @@ export function FollowupDrawer({
   };
 
   const save = () => {
-    if (!item || !draft) return;
-    if (!draft.action.trim()) {
-      setMessage("Isi Tindakan yang dilakukan dulu.");
-      return;
-    }
+    if (!item || !effective) return;
     if (!statusPicked) {
       setMessage("Pilih status dulu (On Progress atau Closed).");
       return;
@@ -309,7 +307,7 @@ export function FollowupDrawer({
     setMessage(null);
     const patch: Record<string, unknown> = {};
     const base = draftOf(item);
-    for (const k of Object.keys(draft) as (keyof Draft)[]) if (draft[k] !== base[k]) patch[k] = draft[k];
+    for (const k of Object.keys(effective) as (keyof Draft)[]) if (effective[k] !== base[k]) patch[k] = effective[k];
 
     start(async () => {
       let tindakLanjutSaved = false;
@@ -751,7 +749,7 @@ export function FollowupDrawer({
                   <Field label="PIC" hint="Siapa yang bertanggung jawab menindaklanjuti.">
                     <input value={draft.pic} onChange={(e) => set("pic", e.target.value)} maxLength={80} className={FIELD} />
                   </Field>
-                  <Field label="Tindakan yang dilakukan (wajib diisi)">
+                  <Field label="Tindakan yang dilakukan" hint={item.action.trim() ? "Boleh dikosongkan. Tindakan yang sudah tersimpan tidak ikut terhapus." : "Boleh dikosongkan."}>
                     <textarea
                       value={draft.action}
                       onChange={(e) => set("action", e.target.value)}

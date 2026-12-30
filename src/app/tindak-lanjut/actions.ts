@@ -18,7 +18,7 @@ import {
   requireRole,
   setAgathaMenuCookie,
 } from "@/lib/followup/auth";
-import { appendRemark, cabangWriteBlocked } from "@/lib/followup/cabang";
+import { appendRemark, cabangWriteBlocked, hasText } from "@/lib/followup/cabang";
 import { buildSummary } from "@/lib/followup/classify";
 import { syncTracker, toNewRow, type SyncStatus } from "@/lib/followup/sync";
 import {
@@ -31,7 +31,7 @@ import {
   updateItem,
   validatePatch,
 } from "@/lib/followup/tracker";
-import { CLASSES, CLASS_PRIORITY, TARGET_DAYS, type FollowupClass, type FollowupItem, type Segment } from "@/lib/followup/types";
+import { CLASSES, CLASS_PRIORITY, TARGET_DAYS, canEdit, type FollowupClass, type FollowupItem, type Segment } from "@/lib/followup/types";
 import { clientIp } from "@/lib/guess-limit";
 import { dateOnly } from "@/lib/privacy";
 import { getDashboardData } from "@/lib/sheets";
@@ -142,7 +142,10 @@ const asId = (s: unknown): string => {
 export async function updateFollowupItem(segment: string, id: string, patch: unknown, version: string): Promise<UpdateResult> {
   try {
     const role = await requireEditor();
-    const item = await updateItem(asSegment(segment), asId(id), validatePatch(patch), await actorLabel(role), String(version ?? "").slice(0, 40));
+    const item = await updateItem(asSegment(segment), asId(id), validatePatch(patch), await actorLabel(role), String(version ?? "").slice(0, 40), {
+      // requireEditor() hanya meloloskan akun utama (admin/management) dari sesi server; cabang memakai replyFollowupItem.
+      actionOptional: canEdit(role),
+    });
     return { ok: true, item: { ...item, history: "" } };
   } catch (err) {
     if (err instanceof ConflictError) {
@@ -249,7 +252,7 @@ export async function replyFollowupItem(segment: string, id: string, input: Repl
     const status = String(input?.status ?? "");
     if (status !== "Dalam proses" && status !== "Selesai") return { ok: false, error: "Pilih status: On Progress atau Closed." };
     const remarks = String(input?.remarks ?? "").trim();
-    if (!remarks) return { ok: false, error: "Isi remarks terlebih dulu." };
+    if (!hasText(remarks)) return { ok: false, error: "Isi remarks terlebih dulu." };
 
     const itemId = asId(id);
     const snap = await readTracker({ fresh: true });

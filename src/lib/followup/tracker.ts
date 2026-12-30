@@ -12,6 +12,7 @@ import { JWT } from "google-auth-library";
 import { getServiceAccount, getTrackerSheetId } from "../credentials";
 import { PREVIEW_MESSAGE, previewOn } from "../preview";
 import { scrubPersonal } from "../privacy";
+import { hasText } from "./cabang";
 import { callSupabase, supabaseConfigured } from "./supabase-transport";
 import {
   ALL_CATEGORIES,
@@ -457,6 +458,10 @@ const shortVal = (v: unknown) => {
 /**
  * Ubah satu baris. `expectedVersion` = nilai "Terakhir Diubah" yang dilihat pengguna; bila sudah berubah di sheet
  * (orang lain mengubahnya lebih dulu) permintaan ditolak dengan ConflictError.
+ *
+ * Aturan Tindakan: bawaan WAJIB terisi saat status atau tindakan berubah (berlaku untuk akses cabang). Hanya akun utama yang
+ * boleh melewatinya lewat `actionOptional`, dan nilainya ditentukan pemanggil dari sesi di server, bukan dari kiriman browser.
+ * Tindakan yang sudah tersimpan tidak pernah dihapus oleh kolom kosong.
  */
 export async function updateItem(
   segment: Segment,
@@ -464,6 +469,7 @@ export async function updateItem(
   patch: ItemPatch,
   who: string,
   expectedVersion: string,
+  opts: { actionOptional?: boolean } = {},
 ): Promise<FollowupItem> {
   const snap = await readTracker({ fresh: true });
   const known = snap.items.find((i) => i.segment === segment && i.id === id);
@@ -485,6 +491,8 @@ export async function updateItem(
   for (const key of Object.keys(patch) as (keyof ItemPatch)[]) {
     const value = patch[key];
     if (value === undefined) continue;
+    // Kolom Tindakan yang dikosongkan akun utama = tidak diubah, bukan perintah menghapus catatan lama.
+    if (key === "action" && opts.actionOptional && !hasText(value)) continue;
     if (before[key] !== value) {
       next[key] = value;
       changed.push(key);
@@ -495,10 +503,10 @@ export async function updateItem(
     throw new ValidationError("Kategori tidak sesuai dengan segmen ini.");
   }
 
-  // Form tindak lanjut: mengubah status atau tindakan hanya sah bila Tindakan terisi dan status akhirnya
-  // On Progress (Dalam proses) atau Closed (Selesai). Dijaga di server, bukan hanya di tombol.
+  // Form tindak lanjut: status akhir harus On Progress (Dalam proses) atau Closed (Selesai), dan Tindakan harus terisi
+  // kecuali untuk akun utama. Dijaga di server, bukan hanya di tombol.
   if (changed.includes("status") || changed.includes("action")) {
-    if (!String(next.action ?? "").trim()) throw new ValidationError("Isi Tindakan dulu sebelum menyimpan.");
+    if (!opts.actionOptional && !hasText(next.action)) throw new ValidationError("Isi Tindakan dulu sebelum menyimpan.");
     if (changed.includes("status") && next.status !== "Dalam proses" && next.status !== "Selesai") {
       throw new ValidationError("Pilih status On Progress atau Closed.");
     }
